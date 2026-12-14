@@ -51,8 +51,6 @@
     }
   </style>
 
-  <!-- PDF.js CDN for client-side PDF text extraction -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body class="font-sans antialiased selection:bg-amber-500/30 selection:text-amber-200">
 
@@ -196,20 +194,8 @@
       <div class="flex flex-col gap-1">
         <span class="text-[11px] font-mono font-semibold uppercase tracking-wider text-amber-400">Step 1</span>
         <h2 class="text-base sm:text-lg font-bold text-white">Scan Tool Diagnostic PDF</h2>
-        <p class="text-xs text-zinc-400">Upload a scan report PDF or load the sample UK OBD2 readout to test.</p>
+        <p class="text-xs text-zinc-400">Upload the PDF report from your scan tool.</p>
       </div>
-
-      <!-- Full-Width Load Sample Button -->
-      <button
-        id="loadSampleBtn"
-        type="button"
-        class="w-full min-h-[48px] px-4 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-sm font-semibold flex items-center justify-center gap-2 transition active:scale-[0.98]"
-      >
-        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-        </svg>
-        <span>Load Sample Scan Report</span>
-      </button>
 
       <!-- Full-Width Drag & Drop / Tap PDF Zone -->
       <div
@@ -238,6 +224,10 @@
           Supports Launch X431, Autel, Topdon, Snap-on &amp; generic OBD2 PDF exports
         </p>
       </div>
+
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Diagnosing sends the report text and your notes to Google. VIN serial numbers are masked automatically; delete names, registrations or anything else private from the extracted text first.
+      </p>
 
       <!-- Extraction Status & Collapsible Editable Text Preview -->
       <div id="extractionSummaryCard" class="hidden w-full rounded-2xl bg-[#000000] border border-[#1e242b] p-4 flex flex-col gap-3">
@@ -387,51 +377,36 @@
   </main>
 
   <script>
-    // Configure PDF.js worker from matching CDN version
-    if (window.pdfjsLib) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    // PDF.js 4.x (patched against CVE-2024-4367), loaded the first time a PDF is opened
+    const PDFJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
+    let pdfjsPromise = null;
+
+    // Older phone browsers lack this, and PDF.js 4.x needs it
+    if (!Promise.withResolvers) {
+      Promise.withResolvers = function () {
+        let resolve, reject;
+        const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+        return { promise, resolve, reject };
+      };
+    }
+
+    function loadPdfJs() {
+      if (!pdfjsPromise) {
+        pdfjsPromise = import(PDFJS_BASE + 'pdf.min.mjs').then((lib) => {
+          lib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.mjs';
+          return lib;
+        }).catch(() => {
+          pdfjsPromise = null;
+          throw new Error('PDF.js did not load. Check your connection or update your browser.');
+        });
+      }
+      return pdfjsPromise;
     }
 
     // Storage Keys & Defaults
     const STORAGE_KEY_API = 'obd2_reader_gemini_api_key';
     const STORAGE_KEY_MODEL = 'obd2_reader_gemini_model_id';
     const DEFAULT_MODEL_ID = 'gemini-3.5-flash-lite';
-
-    // Realistic UK OBD2 Scan Tool Sample Report
-    const SAMPLE_REPORT_TEXT = `LAUNCH X431 PROS V5.0 - VEHICLE HEALTH REPORT
-Workshop: Ceredigion Motor Services, Lampeter
-Date: 14/12/2026 14:18
-Vehicle: 2016 Ford Focus 1.0 EcoBoost (125PS) Petrol - Manual
-VIN: WF05XXGCC5G******
-Odometer: 78,420 miles
-Battery Voltage: 12.1V (Ignition ON, Engine OFF)
-
-=== SYSTEM FAULT CODES (PCM - Powertrain Control Module) ===
-1. P0171 - System Too Lean (Bank 1) [Status: Confirmed / MIL ON]
-2. P2187 - System Too Lean at Idle (Bank 1) [Status: Pending]
-3. P0106 - Manifold Absolute Pressure / Barometric Pressure Circuit Range/Performance [Status: Pending]
-
-=== FREEZE FRAME DATA (Captured at P0171) ===
-Engine RPM: 780 rpm
-Calculated Load Value: 21.6%
-Engine Coolant Temperature: 88 °C
-Short Term Fuel Trim (STFT B1): +18.8%
-Long Term Fuel Trim (LTFT B1): +24.2%
-Intake Manifold Absolute Pressure (MAP): 46 kPa (Idle spec ~28-34 kPa)
-Vehicle Speed: 0 mph
-Mass Air Flow (MAF): 1.72 g/s
-O2 Sensor Bank 1 Sensor 1 (Wideband): Lambda 1.18
-O2 Sensor Bank 1 Sensor 2 (Post-Cat): 0.14 V
-Throttle Position: 13.7%
-Fuel Rail Pressure: 148.5 bar
-
-=== LIVE DATA SNAPSHOT (Warm Idle vs 2,500 RPM) ===
-At 780 RPM (Idle):
-- STFT B1: +16.4% | LTFT B1: +24.2% (Total Trim: +40.6%)
-- MAP: 45 kPa | MAF: 1.75 g/s
-At 2,500 RPM (No Load):
-- STFT B1: +2.3% | LTFT B1: +14.1% (Total Trim: +16.4%)
-- MAP: 31 kPa | MAF: 6.40 g/s`;
 
     // DOM Elements
     const toastBanner = document.getElementById('toastBanner');
@@ -446,7 +421,6 @@ At 2,500 RPM (No Load):
     const saveSettingsBtn = document.getElementById('saveSettingsBtn');
     const clearSettingsBtn = document.getElementById('clearSettingsBtn');
 
-    const loadSampleBtn = document.getElementById('loadSampleBtn');
     const dropZone = document.getElementById('dropZone');
     const pdfFileInput = document.getElementById('pdfFileInput');
     const extractionSummaryCard = document.getElementById('extractionSummaryCard');
@@ -555,6 +529,7 @@ At 2,500 RPM (No Load):
 
       localStorage.setItem(STORAGE_KEY_API, keyVal);
       loadSavedSettings();
+      if (keyVal.length > 10) settingsSection.classList.add('hidden');
       showToast(`Settings saved (${modelVal})`);
     });
 
@@ -567,12 +542,9 @@ At 2,500 RPM (No Load):
 
     // --- Client-Side PDF Text Extraction ---
     async function extractTextFromPDF(file) {
-      if (!window.pdfjsLib) {
-        throw new Error('PDF.js library did not load. Please check your internet connection.');
-      }
-
+      const pdfjsLib = await loadPdfJs();
       const arrayBuffer = await file.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
       const totalPages = pdf.numPages;
       const pageTexts = [];
 
@@ -615,6 +587,37 @@ At 2,500 RPM (No Load):
       extractionSummaryCard.classList.remove('hidden');
     }
 
+    // Keeps the first 11 VIN characters (model, engine, year) and masks the serial
+    function maskVINs(text) {
+      return text.replace(/(?<![A-Za-z0-9*])[A-HJ-NPR-Z0-9]{11}[A-HJ-NPR-Z0-9*]{6}(?![A-Za-z0-9*])/gi, (m) =>
+        /[A-Z]/i.test(m.slice(0, 11)) && /\d{3}/.test(m.slice(11).replace(/\*/g, '0')) ? m.slice(0, 11) + '******' : m
+      );
+    }
+
+    // Bumped whenever the report changes, so late results for an old report are ignored
+    let reportVersion = 0;
+    let diagnosisAbort = null;
+
+    function clearDiagnosis() {
+      latestDiagnosisRawText = '';
+      structuredOutputContainer.innerHTML = '';
+      resultSection.classList.add('hidden');
+      errorCard.classList.add('hidden');
+    }
+
+    function resetReport() {
+      reportVersion++;
+      if (diagnosisAbort) diagnosisAbort.abort();
+      // Notes written alongside a loaded report belong to that car
+      if (extractedTextPreview.value) {
+        symptomInput.value = '';
+        syncChips();
+      }
+      extractedTextPreview.value = '';
+      clearDiagnosis();
+      extractionSummaryCard.classList.add('hidden');
+    }
+
     async function handleSelectedFile(file) {
       if (!file) return;
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -622,22 +625,30 @@ At 2,500 RPM (No Load):
         return;
       }
 
-      try {
-        loadedFileName.textContent = `Reading ${file.name}...`;
-        extractionSummaryCard.classList.remove('hidden');
-        const result = await extractTextFromPDF(file);
+      resetReport();
+      const version = reportVersion;
+      loadedFileName.textContent = `Reading ${file.name}...`;
+      pageCountBadge.textContent = '0 pages';
+      charCountBadge.textContent = '0 chars';
+      extractionSummaryCard.classList.remove('hidden');
 
-        if (!result.text || result.text.length < 15) {
+      try {
+        const result = await extractTextFromPDF(file);
+        if (version !== reportVersion) return;
+
+        // Ignore the page markers when deciding whether there is any real text
+        if (result.text.replace(/--- Page \d+ ---/g, '').trim().length < 15) {
+          extractionSummaryCard.classList.add('hidden');
           showToast('No selectable text found in PDF (it may be an image-only scan).');
-          extractedTextPreview.value = '';
-          charCountBadge.textContent = '0 chars';
           return;
         }
 
-        displayExtractedReport(file.name, result.text, result.pages);
+        displayExtractedReport(file.name, maskVINs(result.text), result.pages);
         showToast(`Extracted ${result.pages} page(s) from ${file.name}`);
       } catch (err) {
+        if (version !== reportVersion) return;
         console.error(err);
+        extractionSummaryCard.classList.add('hidden');
         showToast('Could not read PDF: ' + (err.message || 'Unknown error'));
       }
     }
@@ -654,6 +665,7 @@ At 2,500 RPM (No Load):
       if (e.target.files && e.target.files[0]) {
         handleSelectedFile(e.target.files[0]);
       }
+      e.target.value = ''; // lets the same file be chosen again
     });
 
     dropZone.addEventListener('dragover', (e) => {
@@ -673,14 +685,6 @@ At 2,500 RPM (No Load):
       }
     });
 
-    loadSampleBtn.addEventListener('click', () => {
-      displayExtractedReport('Sample_Focus_1.0_EcoBoost_LaunchX431.pdf', SAMPLE_REPORT_TEXT, 1);
-      if (!symptomInput.value.trim()) {
-        symptomInput.value = 'Rough cold idle and faint whistle near the inlet manifold; clears once driving at motorway speed.';
-      }
-      showToast('Sample UK scan report loaded.');
-    });
-
     toggleRawPreviewBtn.addEventListener('click', () => {
       const isHidden = rawTextContainer.classList.contains('hidden');
       rawTextContainer.classList.toggle('hidden');
@@ -689,9 +693,8 @@ At 2,500 RPM (No Load):
     });
 
     clearReportBtn.addEventListener('click', () => {
-      extractedTextPreview.value = '';
+      resetReport();
       pdfFileInput.value = '';
-      extractionSummaryCard.classList.add('hidden');
       rawTextContainer.classList.add('hidden');
       rawPreviewBtnLabel.textContent = 'Show extracted report text';
       rawPreviewChevron.style.transform = 'rotate(0deg)';
@@ -699,21 +702,36 @@ At 2,500 RPM (No Load):
     });
 
     // Quick-Tap Symptom Chips
+    function syncChips() {
+      document.querySelectorAll('.symptom-chip').forEach((chip) => {
+        const on = symptomInput.value.includes(chip.getAttribute('data-chip'));
+        chip.classList.toggle('border-amber-500', on);
+        chip.classList.toggle('text-amber-300', on);
+        chip.classList.toggle('border-[#1e242b]', !on);
+        chip.classList.toggle('text-zinc-200', !on);
+        chip.setAttribute('aria-pressed', String(on));
+      });
+    }
+
     document.querySelectorAll('.symptom-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         const snippet = chip.getAttribute('data-chip');
         const current = symptomInput.value.trim();
 
-        chip.classList.toggle('border-amber-500');
-        chip.classList.toggle('text-amber-300');
-
-        if (!current) {
-          symptomInput.value = snippet;
-        } else if (!current.includes(snippet)) {
-          symptomInput.value = `${current}; ${snippet}`;
+        if (current.includes(snippet)) {
+          symptomInput.value = current
+            .replace(snippet, '')
+            .replace(/;\s*;/g, ';')
+            .replace(/^\s*;\s*|\s*;\s*$/g, '')
+            .trim();
+        } else {
+          symptomInput.value = current ? `${current}; ${snippet}` : snippet;
         }
+        syncChips();
       });
     });
+
+    symptomInput.addEventListener('input', syncChips);
 
     // --- Gemini Diagnostic Call ---
     const SYSTEM_INSTRUCTION = `You are an experienced UK motorsport and automotive diagnostic technician helping a mechanic or enthusiast interpret an OBD2 / scan tool PDF report.
@@ -721,7 +739,7 @@ At 2,500 RPM (No Load):
 RULES & STYLE:
 - Write in clear, practical, plain British English using authentic UK workshop terminology (e.g. bonnet, earths/earth straps, inlet manifold, air intake trunking, split breather/PCV hose, spanner checks, tyres, EML, MOT).
 - Explicitly avoid the "parts cannon": NEVER tell the user to immediately replace an O2 sensor, MAF sensor, or MAP sensor merely because its name appears in a fault code. Always check for unmetered air/vacuum leaks, split breather hoses, wiring/connector pins, earths, and battery condition before condemning sensors.
-- Connect the dots between fault codes, freeze-frame data, and live fuel trims (STFT/LTFT). Explain clearly *why* the numbers point to a root cause (for instance, high positive fuel trims at idle that drop toward zero at 2,500 RPM indicate a vacuum/intake leak rather than a fuel pump or injector issue).
+- Connect the dots between fault codes, freeze-frame data, and live fuel trims (STFT/LTFT). Explain clearly *why* the numbers point to a root cause (for instance, high positive fuel trims at idle that drop toward zero at 2,500 RPM indicate a vacuum/intake leak rather than a fuel pump or injector issue). If total trim at 2,500 RPM is still high (roughly above +10%), do not settle on a leak alone: also check fuel delivery (pressure under load, filter, pump, injectors) and MAF accuracy, and say that more than one fault may be present.
 - Keep the tone direct, methodical, and garage-ready—no padding.
 
 MANDATORY OUTPUT STRUCTURE (Use these exact four markdown headings):
@@ -744,7 +762,7 @@ MANDATORY OUTPUT STRUCTURE (Use these exact four markdown headings):
       }
 
       if (!reportText) {
-        showToast('Upload a scan tool PDF or tap "Load Sample Scan Report" first.');
+        showToast('Upload a scan tool PDF first.');
         return;
       }
 
@@ -752,8 +770,10 @@ MANDATORY OUTPUT STRUCTURE (Use these exact four markdown headings):
       syncModelUI(modelId);
 
       // UI Loading State
-      errorCard.classList.add('hidden');
-      resultSection.classList.add('hidden');
+      clearDiagnosis();
+      const version = reportVersion;
+      const controller = new AbortController();
+      diagnosisAbort = controller;
       diagnoseBtn.disabled = true;
       diagnoseBoltIcon.classList.add('hidden');
       diagnoseSpinner.classList.remove('hidden');
@@ -768,12 +788,14 @@ ${symptoms || 'No additional notes provided.'}
 Provide the structured 4-section workshop triage.`;
 
       try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
           },
+          signal: controller.signal,
           body: JSON.stringify({
             systemInstruction: {
               parts: [{ text: SYSTEM_INSTRUCTION }]
@@ -785,20 +807,33 @@ Provide the structured 4-section workshop triage.`;
               }
             ],
             generationConfig: {
-              temperature: 0.25,
-              maxOutputTokens: 2048
+              maxOutputTokens: 16384
             }
           })
         });
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
+        if (version !== reportVersion) return;
 
         if (!response.ok) {
           const msg = data?.error?.message || `HTTP ${response.status} error from Gemini API.`;
           throw new Error(msg);
         }
 
-        const outputText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const candidate = data?.candidates?.[0];
+        const finishReason = candidate?.finishReason;
+        if (finishReason === 'MAX_TOKENS') {
+          throw new Error('The report was cut off before it finished. Please try again, or trim the report text.');
+        }
+        if (finishReason && finishReason !== 'STOP') {
+          throw new Error(`Gemini stopped early (${finishReason}). Please try again.`);
+        }
+
+        const outputText = (candidate?.content?.parts || [])
+          .filter((p) => !p.thought)
+          .map((p) => p.text || '')
+          .join('')
+          .trim();
         if (!outputText) {
           throw new Error('Gemini returned an empty response. Check your API quota or model ID.');
         }
@@ -808,6 +843,7 @@ Provide the structured 4-section workshop triage.`;
         resultSection.classList.remove('hidden');
         resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (err) {
+        if (version !== reportVersion) return;
         console.error('Diagnosis error:', err);
         errorMessageText.textContent = err.message || 'Unable to connect to Gemini API.';
         errorCard.classList.remove('hidden');
@@ -947,6 +983,7 @@ Provide the structured 4-section workshop triage.`;
 
     window.addEventListener('DOMContentLoaded', () => {
       loadSavedSettings();
+      if (apiKeyInput.value) settingsSection.classList.add('hidden');
     });
   </script>
 </body>
