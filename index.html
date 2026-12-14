@@ -879,7 +879,8 @@ Provide the structured 4-section workshop triage.`;
 
       for (const rawLine of lines) {
         const line = rawLine.trim();
-        if (!line) {
+        // Blank lines and markdown dividers (---) only end a list
+        if (!line || /^([-*_])\1{2,}$/.test(line)) {
           if (inList) {
             html += '</ul>';
             inList = false;
