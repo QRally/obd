@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>OBD2 PDF Diagnostic Reader</title>
 
-  <!-- Google Fonts: Inter & JetBrains Mono for codes/readouts -->
+  <!-- Google Fonts: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -20,154 +20,203 @@
           fontFamily: {
             sans: ['Inter', 'system-ui', 'sans-serif'],
             mono: ['JetBrains Mono', 'monospace'],
-          },
-          colors: {
-            oled: {
-              bg: '#000000',
-              card: '#0d0d0d',
-              elevated: '#141414',
-              border: '#262626',
-              amber: '#f59e0b',
-              green: '#10b981',
-            }
           }
         }
       }
     };
   </script>
 
+  <!-- Strict Mobile-First Guardrails -->
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+      min-height: 100dvh;
+      background-color: #000000;
+      color: #f4f4f5;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+    }
+  </style>
+
   <!-- PDF.js CDN for client-side PDF text extraction -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
-<body class="bg-[#000000] text-zinc-100 font-sans min-h-[100dvh] flex flex-col antialiased selection:bg-amber-500/30 selection:text-amber-200">
+<body class="font-sans antialiased selection:bg-amber-500/30 selection:text-amber-200">
 
-  <!-- Top Header Bar -->
-  <header class="sticky top-0 z-30 bg-[#000000]/90 backdrop-blur-md border-b border-[#262626]">
-    <div class="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <!-- Diagnostic OBD Plug / Pulse Icon -->
-        <div class="w-10 h-10 rounded-xl bg-[#141414] border border-amber-500/40 flex items-center justify-center shrink-0 shadow-inner">
-          <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+  <!-- Toast Notification Banner -->
+  <div
+    id="toastBanner"
+    role="status"
+    aria-live="polite"
+    class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md px-4 py-3 rounded-xl bg-[#0d0f12] border border-amber-500/50 text-xs sm:text-sm font-medium text-white shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200 text-center"
+  ></div>
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 w-full bg-[#000000]/95 backdrop-blur-md border-b border-[#1e242b]">
+    <div class="app-shell px-4 py-3.5 flex-row items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0 text-amber-400">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
         </div>
-        <div>
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">
-            OBD2 PDF Diagnostic Reader
-          </h1>
-          <p class="text-xs text-zinc-400">Workshop Scan Report Triage &amp; Live Data Interpreter</p>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-white tracking-tight truncate">OBD2 Diagnostic Reader</h1>
+          <p class="text-[11px] text-zinc-400 truncate">Scan Tool PDF Triage &bull; Plain English</p>
         </div>
       </div>
 
-      <!-- API Key Status Pill -->
       <button
-        id="toggleApiDrawerBtn"
+        id="toggleSettingsBtn"
         type="button"
-        class="px-3 py-2 rounded-xl bg-[#141414] hover:bg-[#1c1c1c] border border-[#262626] text-xs font-medium flex items-center gap-2 transition active:scale-[0.98]"
-        aria-label="Toggle API Key Settings"
+        class="min-h-[44px] px-3 rounded-xl bg-[#0d0f12] hover:bg-[#151920] border border-[#1e242b] flex items-center gap-2 shrink-0 transition active:scale-[0.98]"
       >
-        <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
-        <span id="apiStatusLabel" class="text-zinc-200">API Key</span>
-        <svg class="w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-        </svg>
+        <span id="apiStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+        <span id="apiStatusLabel" class="text-xs font-semibold text-zinc-200">Settings</span>
       </button>
     </div>
   </header>
 
-  <!-- Toast / Inline Notification Banner -->
-  <div id="toastBanner" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md px-4 py-3 rounded-2xl bg-[#141414] border border-zinc-700 shadow-2xl flex items-center justify-between gap-3 text-sm">
-    <span id="toastMessage" class="text-zinc-100 font-medium"></span>
-    <button type="button" onclick="hideToast()" class="text-zinc-400 hover:text-white p-1 rounded-lg">
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-      </svg>
-    </button>
-  </div>
+  <!-- Main Single-Column Vertical Flow -->
+  <main class="app-shell px-4 py-5 gap-5 pb-14">
 
-  <!-- Main Workspace -->
-  <main class="flex-1 w-full max-w-3xl mx-auto px-4 py-5 space-y-5">
-
-    <!-- 1. API Key Configuration Card -->
-    <section id="apiKeySection" class="bg-[#0d0d0d] border border-[#262626] rounded-2xl p-4 sm:p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-semibold text-white flex items-center gap-2">
-            <span>Gemini API Key</span>
-            <span class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[#141414] border border-[#262626] text-emerald-400">gemini-2.5-flash</span>
-          </h2>
-          <p class="text-xs text-zinc-400 mt-0.5">Stored locally in your browser only. Never sent anywhere except Google's API.</p>
+    <!-- 1. Collapsible Gemini API & Model Settings Card -->
+    <section id="settingsSection" class="w-full bg-[#0d0f12] border border-[#1e242b] rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+      <div class="flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm sm:text-base font-bold text-white">Gemini API &amp; Model Settings</h2>
+          <span id="activeModelBadge" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 break-all">
+            gemini-3.5-flash-lite
+          </span>
         </div>
+        <p class="text-xs text-zinc-400 leading-relaxed">
+          Stored locally in your browser only. Never sent anywhere except Google's API.
+        </p>
       </div>
 
-      <div class="flex flex-col sm:flex-row gap-2.5">
-        <div class="relative flex-1">
+      <!-- API Key Field -->
+      <div class="flex flex-col gap-2 w-full">
+        <label for="apiKeyInput" class="text-xs font-semibold text-zinc-300">API Key</label>
+        <div class="relative w-full">
           <input
             id="apiKeyInput"
             type="password"
             autocomplete="off"
             spellcheck="false"
             placeholder="AIzaSy..."
-            class="w-full h-12 pl-3.5 pr-12 rounded-xl bg-[#141414] border border-[#262626] focus:border-amber-500 focus:outline-none text-sm font-mono text-white placeholder-zinc-600"
+            class="w-full min-h-[48px] pl-3.5 pr-12 rounded-xl bg-[#000000] border border-[#1e242b] focus:border-amber-500 focus:outline-none text-sm font-mono text-white placeholder-zinc-600"
           />
           <button
             id="toggleKeyVisibilityBtn"
             type="button"
-            title="Show or hide API key"
-            class="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-[#222222] transition"
+            aria-label="Show or hide API key"
+            class="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-[#151920] transition"
           >
-            <svg id="eyeIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
               <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
             </svg>
           </button>
         </div>
 
-        <div class="flex gap-2">
+        <!-- Clean 1fr 1fr Action Row -->
+        <div class="grid grid-cols-2 gap-2.5 w-full pt-1">
           <button
-            id="saveKeyBtn"
+            id="saveSettingsBtn"
             type="button"
-            class="flex-1 sm:flex-none h-12 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm transition active:scale-[0.98]"
+            class="w-full min-h-[48px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-sm transition active:scale-[0.98]"
           >
-            Save Key
+            Save Settings
           </button>
           <button
-            id="clearKeyBtn"
+            id="clearSettingsBtn"
             type="button"
-            class="h-12 px-3.5 rounded-xl bg-[#141414] hover:bg-red-950/40 border border-[#262626] hover:border-red-800/60 text-zinc-300 hover:text-red-300 text-sm font-medium transition active:scale-[0.98]"
+            class="w-full min-h-[48px] px-4 rounded-xl bg-[#000000] hover:bg-red-950/40 border border-[#1e242b] hover:border-red-800/60 text-zinc-300 hover:text-red-300 font-semibold text-sm transition active:scale-[0.98]"
           >
             Clear
           </button>
         </div>
       </div>
+
+      <!-- Editable Gemini Model ID + Wrapped Preset Pills -->
+      <div class="pt-3 border-t border-[#1e242b] flex flex-col gap-2.5 w-full">
+        <label for="modelIdInput" class="text-xs font-semibold text-zinc-300">Gemini Model ID (editable)</label>
+        <input
+          id="modelIdInput"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          value="gemini-3.5-flash-lite"
+          placeholder="e.g. gemini-3.5-flash-lite"
+          class="w-full min-h-[48px] px-3.5 rounded-xl bg-[#000000] border border-[#1e242b] focus:border-amber-500 focus:outline-none text-xs sm:text-sm font-mono text-emerald-400 placeholder-zinc-600"
+        />
+
+        <!-- Wrapped Quick-Tap Preset Pills -->
+        <div id="modelPresetPills" class="flex flex-wrap gap-2 w-full">
+          <button
+            type="button"
+            data-model="gemini-3.5-flash-lite"
+            class="model-preset-pill min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] border border-emerald-500/60 text-emerald-400 font-mono text-xs font-medium transition active:scale-[0.97]"
+          >
+            gemini-3.5-flash-lite
+          </button>
+          <button
+            type="button"
+            data-model="gemini-3.8-flash"
+            class="model-preset-pill min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] border border-[#1e242b] text-zinc-300 font-mono text-xs font-medium transition active:scale-[0.97]"
+          >
+            gemini-3.8-flash
+          </button>
+          <button
+            type="button"
+            data-model="gemini-4-hydrogen"
+            class="model-preset-pill min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] border border-[#1e242b] text-zinc-300 font-mono text-xs font-medium transition active:scale-[0.97]"
+          >
+            gemini-4-hydrogen
+          </button>
+        </div>
+      </div>
     </section>
 
-    <!-- 2. Scan Tool PDF Upload & Extraction -->
-    <section class="bg-[#0d0d0d] border border-[#262626] rounded-2xl p-4 sm:p-5 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span class="text-[11px] font-mono uppercase tracking-wider text-amber-400">Step 1</span>
-          <h2 class="text-base font-semibold text-white">Scan Tool Diagnostic PDF</h2>
-        </div>
-
-        <button
-          id="loadSampleBtn"
-          type="button"
-          class="px-3.5 py-2 rounded-xl bg-[#141414] hover:bg-[#1d1d1d] border border-emerald-500/40 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 transition active:scale-[0.98]"
-        >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-          </svg>
-          <span>Load Sample Scan Report</span>
-        </button>
+    <!-- 2. Step 1: Scan Tool Diagnostic PDF -->
+    <section class="w-full bg-[#0d0f12] border border-[#1e242b] rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+      <div class="flex flex-col gap-1">
+        <span class="text-[11px] font-mono font-semibold uppercase tracking-wider text-amber-400">Step 1</span>
+        <h2 class="text-base sm:text-lg font-bold text-white">Scan Tool Diagnostic PDF</h2>
+        <p class="text-xs text-zinc-400">Upload a scan report PDF or load the sample UK OBD2 readout to test.</p>
       </div>
 
-      <!-- Drag & Drop / Tap Zone -->
+      <!-- Full-Width Load Sample Button -->
+      <button
+        id="loadSampleBtn"
+        type="button"
+        class="w-full min-h-[48px] px-4 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-sm font-semibold flex items-center justify-center gap-2 transition active:scale-[0.98]"
+      >
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+        <span>Load Sample Scan Report</span>
+      </button>
+
+      <!-- Full-Width Drag & Drop / Tap PDF Zone -->
       <div
         id="dropZone"
         role="button"
         tabindex="0"
-        class="relative rounded-2xl border-2 border-dashed border-[#2c2c2c] hover:border-amber-500/70 bg-[#141414]/70 hover:bg-[#141414] p-6 sm:p-8 text-center cursor-pointer transition group"
+        class="w-full rounded-2xl border-2 border-dashed border-[#2a323d] hover:border-amber-500/70 bg-[#000000]/70 hover:bg-[#000000] p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2.5"
       >
         <input
           id="pdfFileInput"
@@ -176,8 +225,8 @@
           class="hidden"
         />
 
-        <div class="mx-auto w-12 h-12 rounded-2xl bg-[#0d0d0d] border border-[#262626] group-hover:border-amber-500/50 flex items-center justify-center mb-3 transition">
-          <svg class="w-6 h-6 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <div class="w-12 h-12 rounded-2xl bg-[#0d0f12] border border-[#1e242b] flex items-center justify-center text-amber-400">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
           </svg>
         </div>
@@ -185,29 +234,29 @@
         <p class="text-sm sm:text-base font-semibold text-white">
           Tap to select or drop scan report PDF
         </p>
-        <p class="text-xs text-zinc-400 mt-1">
+        <p class="text-xs text-zinc-400 leading-relaxed max-w-md">
           Supports Launch X431, Autel, Topdon, Snap-on &amp; generic OBD2 PDF exports
         </p>
       </div>
 
-      <!-- Extraction Status & Collapsible Raw Preview -->
-      <div id="extractionSummaryCard" class="hidden rounded-2xl bg-[#141414] border border-[#262626] p-3.5 sm:p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
+      <!-- Extraction Status & Collapsible Editable Text Preview -->
+      <div id="extractionSummaryCard" class="hidden w-full rounded-2xl bg-[#000000] border border-[#1e242b] p-4 flex flex-col gap-3">
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2 min-w-0">
             <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
-            <p id="loadedFileName" class="text-sm font-semibold text-white truncate">report.pdf</p>
+            <p id="loadedFileName" class="text-sm font-semibold text-white break-all">report.pdf</p>
           </div>
-          <div class="flex items-center gap-2 text-xs font-mono">
-            <span id="pageCountBadge" class="px-2.5 py-1 rounded-lg bg-[#0d0d0d] border border-[#262626] text-zinc-300">0 pages</span>
-            <span id="charCountBadge" class="px-2.5 py-1 rounded-lg bg-[#0d0d0d] border border-[#262626] text-emerald-400">0 chars</span>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <span id="pageCountBadge" class="px-2.5 py-1 rounded-lg bg-[#0d0f12] border border-[#1e242b] text-zinc-300">0 pages</span>
+            <span id="charCountBadge" class="px-2.5 py-1 rounded-lg bg-[#0d0f12] border border-[#1e242b] text-emerald-400">0 chars</span>
           </div>
         </div>
 
-        <div class="flex items-center justify-between pt-1 border-t border-[#262626]">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1e242b]">
           <button
             id="toggleRawPreviewBtn"
             type="button"
-            class="text-xs font-medium text-amber-400 hover:text-amber-300 flex items-center gap-1.5 py-1"
+            class="min-h-[44px] px-3 rounded-xl bg-[#0d0f12] border border-[#1e242b] text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1.5"
           >
             <span id="rawPreviewBtnLabel">Show extracted report text</span>
             <svg id="rawPreviewChevron" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -218,124 +267,121 @@
           <button
             id="clearReportBtn"
             type="button"
-            class="text-xs text-zinc-400 hover:text-red-400 py-1"
+            class="min-h-[44px] px-3 rounded-xl text-xs font-medium text-zinc-400 hover:text-red-400"
           >
             Remove report
           </button>
         </div>
 
-        <div id="rawTextContainer" class="hidden">
+        <div id="rawTextContainer" class="hidden flex flex-col gap-1.5 w-full">
           <textarea
             id="extractedTextPreview"
             rows="7"
-            class="w-full rounded-xl bg-[#000000] border border-[#262626] p-3 text-xs font-mono text-zinc-300 leading-relaxed focus:border-amber-500 focus:outline-none"
+            class="w-full rounded-xl bg-[#0d0f12] border border-[#1e242b] p-3 text-xs font-mono text-zinc-200 leading-relaxed focus:border-amber-500 focus:outline-none"
             placeholder="Extracted scan report text appears here..."
           ></textarea>
-          <p class="text-[11px] text-zinc-500 mt-1">You can edit or trim any noisy header/footer text above before running the diagnosis.</p>
+          <p class="text-[11px] text-zinc-500">You can inspect or trim noisy header/footer lines above before running the diagnosis.</p>
         </div>
       </div>
     </section>
 
-    <!-- 3. Human Context / Workshop Observations -->
-    <section class="bg-[#0d0d0d] border border-[#262626] rounded-2xl p-4 sm:p-5 space-y-4">
-      <div>
-        <span class="text-[11px] font-mono uppercase tracking-wider text-amber-400">Step 2</span>
-        <h2 class="text-base font-semibold text-white">Real-World Symptoms &amp; Context</h2>
-        <p class="text-xs text-zinc-400 mt-0.5">One sentence on how the car actually drives helps separate a real fault from a ghost code.</p>
+    <!-- 3. Step 2: Real-World Symptom Notes -->
+    <section class="w-full bg-[#0d0f12] border border-[#1e242b] rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+      <div class="flex flex-col gap-1">
+        <span class="text-[11px] font-mono font-semibold uppercase tracking-wider text-amber-400">Step 2</span>
+        <h2 class="text-base sm:text-lg font-bold text-white">Real-World Symptom Notes</h2>
+        <p class="text-xs text-zinc-400 leading-relaxed">
+          Add a quick note on how the car drives—or tap common symptoms below to append them.
+        </p>
       </div>
 
-      <!-- Quick-Tap Symptom Chips -->
-      <div class="flex flex-wrap gap-2" id="symptomChips">
-        <button type="button" data-chip="Rough cold idle, smooths out once warm" class="symptom-chip px-3 py-2 rounded-xl bg-[#141414] hover:bg-[#1f1f1f] border border-[#262626] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
+      <!-- Wrapped Quick-Tap Symptom Chips -->
+      <div id="symptomChips" class="flex flex-wrap gap-2 w-full">
+        <button type="button" data-chip="Rough cold idle" class="symptom-chip min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] hover:bg-[#14181f] border border-[#1e242b] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
           Rough cold idle
         </button>
-        <button type="button" data-chip="Hesitation or flat spot under load" class="symptom-chip px-3 py-2 rounded-xl bg-[#141414] hover:bg-[#1f1f1f] border border-[#262626] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
-          Hesitation under load
+        <button type="button" data-chip="Hesitates under load" class="symptom-chip min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] hover:bg-[#14181f] border border-[#1e242b] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
+          Hesitates under load
         </button>
-        <button type="button" data-chip="Just cleared codes / battery recently disconnected" class="symptom-chip px-3 py-2 rounded-xl bg-[#141414] hover:bg-[#1f1f1f] border border-[#262626] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
-          Just cleared codes
+        <button type="button" data-chip="High fuel consumption" class="symptom-chip min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] hover:bg-[#14181f] border border-[#1e242b] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
+          High fuel consumption
         </button>
-        <button type="button" data-chip="Normal driving, EML on only" class="symptom-chip px-3 py-2 rounded-xl bg-[#141414] hover:bg-[#1f1f1f] border border-[#262626] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
-          Normal driving, EML on
+        <button type="button" data-chip="EML came on at motorway speed" class="symptom-chip min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] hover:bg-[#14181f] border border-[#1e242b] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
+          EML came on at motorway speed
         </button>
-        <button type="button" data-chip="Poor fuel economy and rich exhaust smell" class="symptom-chip px-3 py-2 rounded-xl bg-[#141414] hover:bg-[#1f1f1f] border border-[#262626] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
-          Poor fuel economy
+        <button type="button" data-chip="Clears once warm" class="symptom-chip min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] hover:bg-[#14181f] border border-[#1e242b] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
+          Clears once warm
+        </button>
+        <button type="button" data-chip="Recently disconnected battery" class="symptom-chip min-h-[44px] px-3 py-2 rounded-xl bg-[#000000] hover:bg-[#14181f] border border-[#1e242b] text-xs font-medium text-zinc-200 transition active:scale-[0.97]">
+          Recently disconnected battery
         </button>
       </div>
 
-      <div>
-        <textarea
-          id="symptomInput"
-          rows="3"
-          placeholder="e.g. 2015 Vauxhall Astra 1.4 Turbo petrol — slight hunting at warm idle, whistle under the bonnet after recent air filter change..."
-          class="w-full rounded-xl bg-[#141414] border border-[#262626] focus:border-amber-500 focus:outline-none p-3.5 text-sm text-white placeholder-zinc-500 leading-relaxed"
-        ></textarea>
-      </div>
+      <textarea
+        id="symptomInput"
+        rows="3"
+        placeholder="e.g. Slight whistle near the inlet manifold at idle, smooths out above 2,000 rpm..."
+        class="w-full rounded-xl bg-[#000000] border border-[#1e242b] focus:border-amber-500 focus:outline-none p-3.5 text-sm text-white placeholder-zinc-600 leading-relaxed"
+      ></textarea>
+    </section>
 
-      <!-- Primary Diagnose Action Button -->
+    <!-- 4. Step 3: Primary Diagnose Action -->
+    <section class="w-full flex flex-col gap-3">
       <button
         id="diagnoseBtn"
         type="button"
-        class="w-full h-14 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-bold text-base shadow-lg shadow-amber-500/10 flex items-center justify-center gap-2.5 transition active:scale-[0.99]"
+        class="w-full min-h-[54px] px-5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-bold text-base shadow-lg shadow-amber-500/10 flex items-center justify-center gap-2.5 transition active:scale-[0.99]"
       >
-        <svg id="diagnoseBtnIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <svg id="diagnoseBoltIcon" class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
         </svg>
+        <span id="diagnoseSpinner" class="hidden w-5 h-5 rounded-full border-2 border-black/30 border-t-black animate-spin shrink-0"></span>
         <span id="diagnoseBtnText">Diagnose Scan Report</span>
       </button>
     </section>
 
-    <!-- 4. Loading State Card -->
-    <section id="loadingCard" class="hidden bg-[#0d0d0d] border border-amber-500/40 rounded-2xl p-6 text-center space-y-3">
-      <div class="mx-auto w-10 h-10 rounded-full border-2 border-amber-500/30 border-t-amber-400 animate-spin"></div>
-      <div>
-        <h3 class="text-sm font-semibold text-white">Analysing Codes, Freeze-Frame &amp; Fuel Trims...</h3>
-        <p class="text-xs text-zinc-400 mt-1">Cross-referencing sensor relationships and ordering checks from simplest to deepest.</p>
-      </div>
-    </section>
-
     <!-- 5. Error State Card -->
-    <section id="errorCard" class="hidden bg-[#0d0d0d] border border-red-500/50 rounded-2xl p-4 sm:p-5 space-y-2">
+    <section id="errorCard" class="hidden w-full bg-[#0d0f12] border border-red-500/60 rounded-2xl p-4 sm:p-5 flex flex-col gap-2">
       <div class="flex items-start gap-3">
-        <div class="w-8 h-8 rounded-xl bg-red-950/60 border border-red-700/50 flex items-center justify-center shrink-0 text-red-400">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <div class="w-9 h-9 rounded-xl bg-red-950/60 border border-red-700/50 flex items-center justify-center shrink-0 text-red-400">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
         </div>
-        <div class="space-y-1">
-          <h3 class="text-sm font-semibold text-red-300">Diagnostic Request Failed</h3>
-          <p id="errorMessageText" class="text-xs text-zinc-300 leading-relaxed"></p>
+        <div class="flex flex-col gap-1 min-w-0">
+          <h3 class="text-sm font-bold text-red-300">Diagnostic Request Failed</h3>
+          <p id="errorMessageText" class="text-xs sm:text-sm text-zinc-300 leading-relaxed break-words"></p>
         </div>
       </div>
     </section>
 
     <!-- 6. Structured Diagnostic Output Card -->
-    <section id="resultSection" class="hidden bg-[#0d0d0d] border border-emerald-500/40 rounded-2xl p-4 sm:p-6 space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#262626]">
+    <section id="resultSection" class="hidden w-full bg-[#0d0f12] border border-emerald-500/40 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-[#1e242b]">
         <div>
-          <span class="text-[11px] font-mono uppercase tracking-wider text-emerald-400">Workshop Triage Report</span>
+          <span class="text-[11px] font-mono font-semibold uppercase tracking-wider text-emerald-400">Workshop Triage Report</span>
           <h2 class="text-lg font-bold text-white">Plain-English Diagnosis</h2>
         </div>
 
         <button
           id="copyDiagnosisBtn"
           type="button"
-          class="px-3.5 py-2.5 rounded-xl bg-[#141414] hover:bg-[#1f1f1f] border border-[#262626] text-xs font-semibold text-zinc-200 flex items-center gap-2 transition active:scale-[0.97]"
+          class="w-full sm:w-auto min-h-[48px] px-4 rounded-xl bg-[#000000] hover:bg-[#151920] border border-[#1e242b] text-xs sm:text-sm font-semibold text-zinc-200 flex items-center justify-center gap-2 transition active:scale-[0.98]"
         >
-          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
           </svg>
-          <span id="copyBtnLabel">Copy Report</span>
+          <span id="copyBtnLabel">Copy Diagnosis</span>
         </button>
       </div>
 
-      <!-- Structured Sections Container -->
-      <div id="structuredOutputContainer" class="space-y-4"></div>
+      <!-- Rendered Markdown Sections -->
+      <div id="structuredOutputContainer" class="flex flex-col gap-3.5 w-full"></div>
 
       <!-- Workshop Disclaimer -->
-      <div class="pt-3 border-t border-[#262626] text-[11px] text-zinc-500 leading-relaxed">
-        Workshop Guidance Note: Always verify wiring continuity, earth points, fuel pressure, and manufacturer technical data before condemning components.
-      </div>
+      <p class="pt-3 border-t border-[#1e242b] text-[11px] text-zinc-500 leading-relaxed">
+        Workshop Guidance Note: Always confirm wiring continuity, earth points, fuel pressure, and workshop data before replacing parts.
+      </p>
     </section>
 
   </main>
@@ -346,11 +392,12 @@
       pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
 
-    // Constants & LocalStorage Keys
+    // Storage Keys & Defaults
     const STORAGE_KEY_API = 'obd2_reader_gemini_api_key';
-    const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+    const STORAGE_KEY_MODEL = 'obd2_reader_gemini_model_id';
+    const DEFAULT_MODEL_ID = 'gemini-3.5-flash-lite';
 
-    // Realistic UK Scan Tool Sample Report (Launch X431 / Generic OBD2 style)
+    // Realistic UK OBD2 Scan Tool Sample Report
     const SAMPLE_REPORT_TEXT = `LAUNCH X431 PROS V5.0 - VEHICLE HEALTH REPORT
 Workshop: Ceredigion Motor Services, Lampeter
 Date: 14/12/2026 14:18
@@ -387,18 +434,21 @@ At 2,500 RPM (No Load):
 - MAP: 31 kPa | MAF: 6.40 g/s`;
 
     // DOM Elements
-    const apiKeySection = document.getElementById('apiKeySection');
-    const toggleApiDrawerBtn = document.getElementById('toggleApiDrawerBtn');
+    const toastBanner = document.getElementById('toastBanner');
+    const settingsSection = document.getElementById('settingsSection');
+    const toggleSettingsBtn = document.getElementById('toggleSettingsBtn');
     const apiStatusDot = document.getElementById('apiStatusDot');
     const apiStatusLabel = document.getElementById('apiStatusLabel');
     const apiKeyInput = document.getElementById('apiKeyInput');
+    const modelIdInput = document.getElementById('modelIdInput');
+    const activeModelBadge = document.getElementById('activeModelBadge');
     const toggleKeyVisibilityBtn = document.getElementById('toggleKeyVisibilityBtn');
-    const saveKeyBtn = document.getElementById('saveKeyBtn');
-    const clearKeyBtn = document.getElementById('clearKeyBtn');
+    const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+    const clearSettingsBtn = document.getElementById('clearSettingsBtn');
 
+    const loadSampleBtn = document.getElementById('loadSampleBtn');
     const dropZone = document.getElementById('dropZone');
     const pdfFileInput = document.getElementById('pdfFileInput');
-    const loadSampleBtn = document.getElementById('loadSampleBtn');
     const extractionSummaryCard = document.getElementById('extractionSummaryCard');
     const loadedFileName = document.getElementById('loadedFileName');
     const pageCountBadge = document.getElementById('pageCountBadge');
@@ -412,9 +462,10 @@ At 2,500 RPM (No Load):
 
     const symptomInput = document.getElementById('symptomInput');
     const diagnoseBtn = document.getElementById('diagnoseBtn');
+    const diagnoseBoltIcon = document.getElementById('diagnoseBoltIcon');
+    const diagnoseSpinner = document.getElementById('diagnoseSpinner');
     const diagnoseBtnText = document.getElementById('diagnoseBtnText');
 
-    const loadingCard = document.getElementById('loadingCard');
     const errorCard = document.getElementById('errorCard');
     const errorMessageText = document.getElementById('errorMessageText');
     const resultSection = document.getElementById('resultSection');
@@ -423,72 +474,105 @@ At 2,500 RPM (No Load):
     const copyBtnLabel = document.getElementById('copyBtnLabel');
 
     let latestDiagnosisRawText = '';
-    let toastTimeout = null;
+    let toastTimer = null;
 
-    // --- Toast Helper (No alert() used anywhere) ---
-    function showToast(msg) {
-      const banner = document.getElementById('toastBanner');
-      const text = document.getElementById('toastMessage');
-      text.textContent = msg;
-      banner.classList.remove('hidden');
-      if (toastTimeout) clearTimeout(toastTimeout);
-      toastTimeout = setTimeout(() => {
-        banner.classList.add('hidden');
-      }, 3200);
+    // Non-blocking toast helper (never uses alert)
+    function showToast(message) {
+      toastBanner.textContent = message;
+      toastBanner.classList.remove('opacity-0');
+      toastBanner.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastBanner.classList.remove('opacity-100');
+        toastBanner.classList.add('opacity-0');
+      }, 2800);
     }
 
-    function hideToast() {
-      document.getElementById('toastBanner').classList.add('hidden');
+    // --- Settings & Model Sync ---
+    function syncModelUI(modelValue) {
+      const clean = (modelValue || DEFAULT_MODEL_ID).trim().replace(/^models\//, '') || DEFAULT_MODEL_ID;
+      modelIdInput.value = clean;
+      activeModelBadge.textContent = clean;
+
+      document.querySelectorAll('.model-preset-pill').forEach((pill) => {
+        const isSelected = pill.getAttribute('data-model') === clean;
+        pill.classList.toggle('border-emerald-500/60', isSelected);
+        pill.classList.toggle('text-emerald-400', isSelected);
+        pill.classList.toggle('border-[#1e242b]', !isSelected);
+        pill.classList.toggle('text-zinc-300', !isSelected);
+      });
     }
 
-    // --- API Key Management ---
-    function updateApiStatusUI() {
+    function loadSavedSettings() {
       const savedKey = localStorage.getItem(STORAGE_KEY_API) || '';
+      const savedModel = localStorage.getItem(STORAGE_KEY_MODEL) || DEFAULT_MODEL_ID;
+      syncModelUI(savedModel);
+
       if (savedKey.trim().length > 10) {
-        apiStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-        apiStatusLabel.textContent = 'Key Saved';
         apiKeyInput.value = savedKey;
+        apiStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0';
+        apiStatusLabel.textContent = 'Key Saved';
       } else {
-        apiStatusDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+        apiStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0';
         apiStatusLabel.textContent = 'Set API Key';
       }
     }
 
-    toggleApiDrawerBtn.addEventListener('click', () => {
-      apiKeySection.classList.toggle('hidden');
+    toggleSettingsBtn.addEventListener('click', () => {
+      settingsSection.classList.toggle('hidden');
     });
 
     toggleKeyVisibilityBtn.addEventListener('click', () => {
       apiKeyInput.type = apiKeyInput.type === 'password' ? 'text' : 'password';
     });
 
-    saveKeyBtn.addEventListener('click', () => {
-      const val = apiKeyInput.value.trim();
-      if (!val) {
-        showToast('Please paste your Gemini API key first.');
+    document.querySelectorAll('.model-preset-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        const chosen = pill.getAttribute('data-model');
+        syncModelUI(chosen);
+        localStorage.setItem(STORAGE_KEY_MODEL, chosen);
+        showToast(`Model set to ${chosen}`);
+      });
+    });
+
+    modelIdInput.addEventListener('input', () => {
+      const typed = modelIdInput.value.trim().replace(/^models\//, '');
+      const effective = typed || DEFAULT_MODEL_ID;
+      activeModelBadge.textContent = effective;
+      localStorage.setItem(STORAGE_KEY_MODEL, effective);
+    });
+
+    saveSettingsBtn.addEventListener('click', () => {
+      const keyVal = apiKeyInput.value.trim();
+      const modelVal = (modelIdInput.value.trim().replace(/^models\//, '') || DEFAULT_MODEL_ID);
+      localStorage.setItem(STORAGE_KEY_MODEL, modelVal);
+      syncModelUI(modelVal);
+
+      if (!keyVal) {
+        showToast(`Model saved (${modelVal}). Enter your Gemini API key above.`);
         return;
       }
-      localStorage.setItem(STORAGE_KEY_API, val);
-      updateApiStatusUI();
-      showToast('Gemini API key saved locally.');
+
+      localStorage.setItem(STORAGE_KEY_API, keyVal);
+      loadSavedSettings();
+      showToast(`Settings saved (${modelVal})`);
     });
 
-    clearKeyBtn.addEventListener('click', () => {
+    clearSettingsBtn.addEventListener('click', () => {
       localStorage.removeItem(STORAGE_KEY_API);
       apiKeyInput.value = '';
-      updateApiStatusUI();
-      showToast('API key removed from browser storage.');
+      loadSavedSettings();
+      showToast('API key cleared from browser.');
     });
 
-    // --- PDF Extraction with PDF.js ---
+    // --- Client-Side PDF Text Extraction ---
     async function extractTextFromPDF(file) {
       if (!window.pdfjsLib) {
-        throw new Error('PDF.js failed to load. Check your internet connection and reload.');
+        throw new Error('PDF.js library did not load. Please check your internet connection.');
       }
 
       const arrayBuffer = await file.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-      const pdf = await loadingTask.promise;
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
       const totalPages = pdf.numPages;
       const pageTexts = [];
 
@@ -496,7 +580,6 @@ At 2,500 RPM (No Load):
         const page = await pdf.getPage(pageNum);
         const textContent = await page.getTextContent();
 
-        // Preserve logical line breaks where Y coordinates shift significantly
         let lastY = null;
         let lineBuffer = [];
         const lines = [];
@@ -535,7 +618,7 @@ At 2,500 RPM (No Load):
     async function handleSelectedFile(file) {
       if (!file) return;
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-        showToast('Please select a valid PDF scan tool report.');
+        showToast('Please select a valid PDF file.');
         return;
       }
 
@@ -545,7 +628,7 @@ At 2,500 RPM (No Load):
         const result = await extractTextFromPDF(file);
 
         if (!result.text || result.text.length < 15) {
-          showToast('No selectable text found in PDF (it may be a scanned image).');
+          showToast('No selectable text found in PDF (it may be an image-only scan).');
           extractedTextPreview.value = '';
           charCountBadge.textContent = '0 chars';
           return;
@@ -559,7 +642,6 @@ At 2,500 RPM (No Load):
       }
     }
 
-    // Dropzone click, keyboard & drag events
     dropZone.addEventListener('click', () => pdfFileInput.click());
     dropZone.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -576,31 +658,29 @@ At 2,500 RPM (No Load):
 
     dropZone.addEventListener('dragover', (e) => {
       e.preventDefault();
-      dropZone.classList.add('border-amber-500', 'bg-[#1a1a1a]');
+      dropZone.classList.add('border-amber-500');
     });
 
     dropZone.addEventListener('dragleave', () => {
-      dropZone.classList.remove('border-amber-500', 'bg-[#1a1a1a]');
+      dropZone.classList.remove('border-amber-500');
     });
 
     dropZone.addEventListener('drop', (e) => {
       e.preventDefault();
-      dropZone.classList.remove('border-amber-500', 'bg-[#1a1a1a]');
+      dropZone.classList.remove('border-amber-500');
       if (e.dataTransfer.files && e.dataTransfer.files[0]) {
         handleSelectedFile(e.dataTransfer.files[0]);
       }
     });
 
-    // Load Sample Report Button
     loadSampleBtn.addEventListener('click', () => {
       displayExtractedReport('Sample_Focus_1.0_EcoBoost_LaunchX431.pdf', SAMPLE_REPORT_TEXT, 1);
       if (!symptomInput.value.trim()) {
-        symptomInput.value = 'Rough cold idle and slight whistle under the bonnet; smooths out once driving at motorway speeds.';
+        symptomInput.value = 'Rough cold idle and faint whistle near the inlet manifold; clears once driving at motorway speed.';
       }
-      showToast('Sample Launch X431 scan report loaded.');
+      showToast('Sample UK scan report loaded.');
     });
 
-    // Toggle Raw Text Preview
     toggleRawPreviewBtn.addEventListener('click', () => {
       const isHidden = rawTextContainer.classList.contains('hidden');
       rawTextContainer.classList.toggle('hidden');
@@ -608,7 +688,6 @@ At 2,500 RPM (No Load):
       rawPreviewChevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
     });
 
-    // Clear Report
     clearReportBtn.addEventListener('click', () => {
       extractedTextPreview.value = '';
       pdfFileInput.value = '';
@@ -616,7 +695,7 @@ At 2,500 RPM (No Load):
       rawTextContainer.classList.add('hidden');
       rawPreviewBtnLabel.textContent = 'Show extracted report text';
       rawPreviewChevron.style.transform = 'rotate(0deg)';
-      showToast('Report cleared.');
+      showToast('Report removed.');
     });
 
     // Quick-Tap Symptom Chips
@@ -625,7 +704,6 @@ At 2,500 RPM (No Load):
         const snippet = chip.getAttribute('data-chip');
         const current = symptomInput.value.trim();
 
-        // Highlight active chip visually
         chip.classList.toggle('border-amber-500');
         chip.classList.toggle('text-amber-300');
 
@@ -637,28 +715,29 @@ At 2,500 RPM (No Load):
       });
     });
 
-    // --- Gemini API Diagnosis Call ---
-    const SYSTEM_INSTRUCTION = `You are a seasoned UK master automotive diagnostic technician helping a mechanic or car owner interpret an OBD2 / scan tool PDF report.
+    // --- Gemini Diagnostic Call ---
+    const SYSTEM_INSTRUCTION = `You are an experienced UK motorsport and automotive diagnostic technician helping a mechanic or enthusiast interpret an OBD2 / scan tool PDF report.
 
 RULES & STYLE:
-- Write in clear, practical, plain British English (use UK workshop terms such as: bonnet, earth/earthing, petrol, spanner, air intake trunking, split breather hose, vacuum leak, EML, MOT).
-- Never jump straight to the "parts cannon" (do not blindly tell the user to replace an O2 sensor, MAF sensor, or MAP sensor just because its name appears in a fault code). Emphasise checking unmetered air/vacuum leaks, split PCV/breather hoses, wiring/connector pins, earth straps, and battery voltage first.
-- Connect the dots between fault codes, freeze-frame data, and live fuel trims (STFT/LTFT). Explain *why* the numbers point to a specific root cause (e.g., high positive fuel trims at idle that drop toward zero at 2,500 RPM strongly indicate a vacuum/intake leak after the MAF/throttle rather than a fuel delivery fault).
-- Keep the tone direct, grounded, and workshop-ready—no fluff.
+- Write in clear, practical, plain British English using authentic UK workshop terminology (e.g. bonnet, earths/earth straps, inlet manifold, air intake trunking, split breather/PCV hose, spanner checks, tyres, EML, MOT).
+- Explicitly avoid the "parts cannon": NEVER tell the user to immediately replace an O2 sensor, MAF sensor, or MAP sensor merely because its name appears in a fault code. Always check for unmetered air/vacuum leaks, split breather hoses, wiring/connector pins, earths, and battery condition before condemning sensors.
+- Connect the dots between fault codes, freeze-frame data, and live fuel trims (STFT/LTFT). Explain clearly *why* the numbers point to a root cause (for instance, high positive fuel trims at idle that drop toward zero at 2,500 RPM indicate a vacuum/intake leak rather than a fuel pump or injector issue).
+- Keep the tone direct, methodical, and garage-ready—no padding.
 
 MANDATORY OUTPUT STRUCTURE (Use these exact four markdown headings):
 ## 1. Plain-English Summary
-## 2. How Codes & Live Data Connect
+## 2. How the Codes & Live Data Connect
 ## 3. Ranked Checks (Easiest & Cheapest First)
-## 4. Verify Before Replacing Parts`;
+## 4. What to Verify Before Replacing Parts`;
 
     async function runDiagnosis() {
       const apiKey = (apiKeyInput.value.trim() || localStorage.getItem(STORAGE_KEY_API) || '').trim();
+      const modelId = (modelIdInput.value.trim() || localStorage.getItem(STORAGE_KEY_MODEL) || DEFAULT_MODEL_ID).replace(/^models\//, '');
       const reportText = extractedTextPreview.value.trim();
       const symptoms = symptomInput.value.trim();
 
       if (!apiKey) {
-        apiKeySection.classList.remove('hidden');
+        settingsSection.classList.remove('hidden');
         apiKeyInput.focus();
         showToast('Please enter and save your Gemini API key first.');
         return;
@@ -669,23 +748,28 @@ MANDATORY OUTPUT STRUCTURE (Use these exact four markdown headings):
         return;
       }
 
-      // Reset UI States
+      localStorage.setItem(STORAGE_KEY_MODEL, modelId);
+      syncModelUI(modelId);
+
+      // UI Loading State
       errorCard.classList.add('hidden');
       resultSection.classList.add('hidden');
-      loadingCard.classList.remove('hidden');
       diagnoseBtn.disabled = true;
-      diagnoseBtnText.textContent = 'Analysing Report...';
+      diagnoseBoltIcon.classList.add('hidden');
+      diagnoseSpinner.classList.remove('hidden');
+      diagnoseBtnText.textContent = `Analysing (${modelId})...`;
 
       const userPrompt = `SCAN TOOL REPORT DATA:
 ${reportText}
 
-REAL-WORLD DRIVER / WORKSHOP OBSERVATIONS:
-${symptoms || 'No additional driver notes provided.'}
+REAL-WORLD DRIVER / WORKSHOP NOTES:
+${symptoms || 'No additional notes provided.'}
 
-Please analyse this scan report and provide the structured 4-section workshop triage.`;
+Provide the structured 4-section workshop triage.`;
 
       try {
-        const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const response = await fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
@@ -710,13 +794,13 @@ Please analyse this scan report and provide the structured 4-section workshop tr
         const data = await response.json();
 
         if (!response.ok) {
-          const apiErrMsg = data?.error?.message || `HTTP ${response.status} error from Gemini API.`;
-          throw new Error(apiErrMsg);
+          const msg = data?.error?.message || `HTTP ${response.status} error from Gemini API.`;
+          throw new Error(msg);
         }
 
         const outputText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!outputText) {
-          throw new Error('Gemini returned an empty response. Check your API quota or report text.');
+          throw new Error('Gemini returned an empty response. Check your API quota or model ID.');
         }
 
         latestDiagnosisRawText = outputText;
@@ -727,14 +811,16 @@ Please analyse this scan report and provide the structured 4-section workshop tr
         console.error('Diagnosis error:', err);
         errorMessageText.textContent = err.message || 'Unable to connect to Gemini API.';
         errorCard.classList.remove('hidden');
+        errorCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } finally {
-        loadingCard.classList.add('hidden');
         diagnoseBtn.disabled = false;
+        diagnoseBoltIcon.classList.remove('hidden');
+        diagnoseSpinner.classList.add('hidden');
         diagnoseBtnText.textContent = 'Diagnose Scan Report';
       }
     }
 
-    // Format lightweight markdown safely into clean dark-mode cards
+    // Safe Markdown Formatting
     function escapeHTML(str) {
       return str
         .replace(/&/g, '&amp;')
@@ -744,11 +830,8 @@ Please analyse this scan report and provide the structured 4-section workshop tr
 
     function formatInlineMarkdown(text) {
       let html = escapeHTML(text);
-      // Inline code (`P0171`, `+24.2%`)
-      html = html.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-[#000000] border border-[#2a2a2a] font-mono text-xs text-amber-300">$1</code>');
-      // Bold (**text**)
+      html = html.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-[#0d0f12] border border-[#1e242b] font-mono text-xs text-amber-300">$1</code>');
       html = html.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-white">$1</strong>');
-      // Italic (*text*)
       html = html.replace(/\*([^*]+)\*/g, '<em class="text-zinc-200">$1</em>');
       return html;
     }
@@ -771,7 +854,7 @@ Please analyse this scan report and provide the structured 4-section workshop tr
         const bulletMatch = line.match(/^([-*•]|\d+\.)\s+(.*)$/);
         if (bulletMatch) {
           if (!inList) {
-            html += '<ul class="space-y-2 my-2">';
+            html += '<ul class="flex flex-col gap-2 my-1.5">';
             inList = true;
           }
           const marker = bulletMatch[1];
@@ -782,14 +865,14 @@ Please analyse this scan report and provide the structured 4-section workshop tr
               <span class="mt-0.5 shrink-0 font-mono text-xs ${isNumbered ? 'px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold' : 'text-emerald-400'}">
                 ${isNumbered ? marker : '▸'}
               </span>
-              <span>${content}</span>
+              <span class="min-w-0 break-words">${content}</span>
             </li>`;
         } else {
           if (inList) {
             html += '</ul>';
             inList = false;
           }
-          html += `<p class="text-sm text-zinc-300 leading-relaxed my-2">${formatInlineMarkdown(line)}</p>`;
+          html += `<p class="text-sm text-zinc-300 leading-relaxed my-1.5 break-words">${formatInlineMarkdown(line)}</p>`;
         }
       }
 
@@ -800,36 +883,33 @@ Please analyse this scan report and provide the structured 4-section workshop tr
     function renderStructuredDiagnosis(markdownText) {
       structuredOutputContainer.innerHTML = '';
 
-      // Split into sections on "## " headings
-      const parts = markdownText.split(/^##\s+/m).filter((p) => p.trim().length > 0);
+      const sections = markdownText.split(/^##\s+/m).filter((s) => s.trim().length > 0);
 
-      if (parts.length <= 1) {
-        // Fallback single card if model didn't use ## headings
-        const card = document.createElement('div');
-        card.className = 'rounded-2xl bg-[#141414] border border-[#262626] p-4';
-        card.innerHTML = renderBodyLines(markdownText);
-        structuredOutputContainer.appendChild(card);
+      if (sections.length <= 1) {
+        const fallbackCard = document.createElement('div');
+        fallbackCard.className = 'w-full rounded-2xl bg-[#000000] border border-[#1e242b] p-4';
+        fallbackCard.innerHTML = renderBodyLines(markdownText);
+        structuredOutputContainer.appendChild(fallbackCard);
         return;
       }
 
-      parts.forEach((part, idx) => {
-        const newlineIndex = part.indexOf('\n');
-        const heading = newlineIndex !== -1 ? part.slice(0, newlineIndex).trim() : part.trim();
-        const body = newlineIndex !== -1 ? part.slice(newlineIndex + 1).trim() : '';
+      const accents = [
+        { border: 'border-amber-500/40', title: 'text-amber-400' },
+        { border: 'border-sky-500/35', title: 'text-sky-400' },
+        { border: 'border-emerald-500/40', title: 'text-emerald-400' },
+        { border: 'border-purple-500/35', title: 'text-purple-300' }
+      ];
 
-        // Accent colour per section
-        const accentClasses = [
-          'border-amber-500/40 text-amber-400',
-          'border-sky-500/35 text-sky-400',
-          'border-emerald-500/40 text-emerald-400',
-          'border-purple-500/35 text-purple-300'
-        ];
-        const accent = accentClasses[idx % accentClasses.length];
+      sections.forEach((sec, index) => {
+        const newlineIndex = sec.indexOf('\n');
+        const heading = newlineIndex !== -1 ? sec.slice(0, newlineIndex).trim() : sec.trim();
+        const body = newlineIndex !== -1 ? sec.slice(newlineIndex + 1).trim() : '';
+        const style = accents[index % accents.length];
 
         const card = document.createElement('div');
-        card.className = `rounded-2xl bg-[#141414] border ${accent.split(' ')[0]} p-4 sm:p-5 space-y-2`;
+        card.className = `w-full rounded-2xl bg-[#000000] border ${style.border} p-4 flex flex-col gap-1.5`;
         card.innerHTML = `
-          <h3 class="text-sm sm:text-base font-bold ${accent.split(' ')[1]} tracking-tight">
+          <h3 class="text-sm sm:text-base font-bold ${style.title} tracking-tight">
             ${escapeHTML(heading)}
           </h3>
           <div>${renderBodyLines(body)}</div>
@@ -838,7 +918,7 @@ Please analyse this scan report and provide the structured 4-section workshop tr
       });
     }
 
-    // Copy Diagnosis to Clipboard (using execCommand fallback for iframe compatibility)
+    // Copy Diagnosis via execCommand for iFrame compatibility
     copyDiagnosisBtn.addEventListener('click', () => {
       if (!latestDiagnosisRawText) return;
 
@@ -852,12 +932,12 @@ Please analyse this scan report and provide the structured 4-section workshop tr
       try {
         document.execCommand('copy');
         copyBtnLabel.textContent = 'Copied!';
-        showToast('Diagnostic report copied to clipboard.');
+        showToast('Diagnosis copied to clipboard.');
         setTimeout(() => {
-          copyBtnLabel.textContent = 'Copy Report';
+          copyBtnLabel.textContent = 'Copy Diagnosis';
         }, 2000);
       } catch (err) {
-        showToast('Could not copy report automatically.');
+        showToast('Could not copy automatically.');
       } finally {
         document.body.removeChild(tempArea);
       }
@@ -865,9 +945,8 @@ Please analyse this scan report and provide the structured 4-section workshop tr
 
     diagnoseBtn.addEventListener('click', runDiagnosis);
 
-    // Initialize API key UI on load
     window.addEventListener('DOMContentLoaded', () => {
-      updateApiStatusUI();
+      loadSavedSettings();
     });
   </script>
 </body>
