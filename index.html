@@ -2,9 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>OBD2 PDF & Screenshot Diagnostic Reader</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
     *, *::before, *::after {
       box-sizing: border-box;
@@ -263,8 +262,54 @@
       border: 1px solid var(--border-strong);
     }
 
-    .chip:hover {
+    .chip:hover,
+    .chip.active {
       border-color: var(--amber);
+    }
+
+    .chip.active {
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.1);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .small {
+      min-height: 38px;
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+
+    .btn-outline-amber {
+      width: 100%;
+      background: rgba(245, 158, 11, 0.1);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+
+    .btn-ghost {
+      width: 100%;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    .status-bar {
+      white-space: pre-line;
+    }
+
+    .error-box {
+      white-space: pre-line;
     }
 
     .dropzone {
@@ -484,13 +529,16 @@
 <body>
   <main class="app-shell">
     <header>
-      <span class="badge">OBD2 Workshop Triage</span>
+      <div class="header-row">
+        <span class="badge">OBD2 Workshop Triage</span>
+        <button type="button" class="btn-secondary small" id="settingsToggleBtn">&#9881; Settings</button>
+      </div>
       <h1>Scan PDF &amp; Screenshot Reader</h1>
       <p class="subtitle">Upload a scan tool PDF or screenshots (Launch X431, Autel, Topdon) for a plain-English workshop diagnosis.</p>
     </header>
 
     <!-- API & Model Settings -->
-    <section class="card">
+    <section class="card" id="settingsCard">
       <span class="step-label">Settings</span>
       <h2>Gemini API &amp; Model</h2>
       <p class="hint">Saved locally in your browser only. Sent directly to Google's Gemini API.</p>
@@ -535,14 +583,22 @@
       </div>
       <input type="file" id="fileInput" accept="application/pdf,image/*" multiple hidden />
 
+      <p class="hint">
+        Diagnosing sends your report text, notes and any screenshots to Google. VIN serial numbers in extracted text are masked automatically, but screenshots go as they are, so crop out names, addresses and registrations first, or use "Read screenshots into text" to check and edit the text before it is sent.
+      </p>
+
       <div class="status-bar" id="uploadStatus"></div>
 
       <div class="thumb-grid" id="thumbGrid"></div>
+
+      <button type="button" class="btn-outline-amber hidden" id="readImagesBtn">Read screenshots into text first (check values)</button>
 
       <details id="rawTextDetails">
         <summary>View / Edit Extracted Report Text (Optional)</summary>
         <textarea id="extractedText" placeholder="Extracted PDF text or sample report text appears here..."></textarea>
       </details>
+
+      <button type="button" class="btn-ghost" id="clearAllBtn">Clear report, screenshots and notes</button>
     </section>
 
     <!-- Step 2: Driver / Workshop Notes -->
@@ -586,14 +642,43 @@
   </main>
 
   <script>
-    if (window.pdfjsLib) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc =
-        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    // ---------- PDF.js 4.x (patched against CVE-2024-4367), loaded the first time a PDF is opened ----------
+    const PDFJS_BASE = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";
+    let pdfjsPromise = null;
+
+    // Older phone browsers lack this and PDF.js 4.x needs it
+    if (!Promise.withResolvers) {
+      Promise.withResolvers = function () {
+        let resolve, reject;
+        const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+        return { promise, resolve, reject };
+      };
     }
 
+    function loadPdfJs() {
+      if (!pdfjsPromise) {
+        pdfjsPromise = import(PDFJS_BASE + "pdf.min.mjs").then((lib) => {
+          lib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.mjs";
+          return lib;
+        }).catch(() => {
+          pdfjsPromise = null;
+          throw new Error("PDF.js did not load. Check your connection, or upload screenshots instead.");
+        });
+      }
+      return pdfjsPromise;
+    }
+
+    // ---------- Settings ----------
     const STORAGE_KEY = "rodge_obd2_api_key";
     const STORAGE_MODEL = "rodge_obd2_model_id";
+    const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
+    function storeGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+    function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function storeRemove(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+    const settingsCard = document.getElementById("settingsCard");
+    const settingsToggleBtn = document.getElementById("settingsToggleBtn");
     const apiKeyInput = document.getElementById("apiKeyInput");
     const toggleKeyBtn = document.getElementById("toggleKeyBtn");
     const modelInput = document.getElementById("modelInput");
@@ -607,6 +692,8 @@
     const fileInput = document.getElementById("fileInput");
     const uploadStatus = document.getElementById("uploadStatus");
     const thumbGrid = document.getElementById("thumbGrid");
+    const readImagesBtn = document.getElementById("readImagesBtn");
+    const clearAllBtn = document.getElementById("clearAllBtn");
     const extractedText = document.getElementById("extractedText");
     const rawTextDetails = document.getElementById("rawTextDetails");
 
@@ -622,8 +709,14 @@
     const resultContent = document.getElementById("resultContent");
     const copyBtn = document.getElementById("copyBtn");
 
-    let uploadedImages = [];
+    const DIAGNOSE_LABEL = "&#9889; Diagnose Scan Report";
+    let DIAGNOSE_TIMEOUT_MS = 180000;
+    let TRANSCRIBE_TIMEOUT_MS = 120000;
+
+    let uploadedImages = []; // { id, name, thumb, slices: [base64 jpeg, ...] }
     let lastRawDiagnosis = "";
+    let reportVersion = 0;   // bumped whenever inputs change, so late replies for old data are ignored
+    let progressTimer = null;
 
     function showStatus(el, msg) {
       el.textContent = msg;
@@ -635,6 +728,53 @@
       el.classList.remove("visible");
     }
 
+    function showError(title, msg) {
+      errorTitle.textContent = title;
+      errorMessage.textContent = msg;
+      errorBox.classList.add("visible");
+    }
+
+    function hideError() {
+      errorBox.classList.remove("visible");
+    }
+
+    function clearOutput() {
+      lastRawDiagnosis = "";
+      resultContent.innerHTML = "";
+      resultWrap.classList.remove("visible");
+      hideError();
+    }
+
+    function setBusy(on) {
+      diagnoseBtn.disabled = on;
+      readImagesBtn.disabled = on;
+      if (!on) {
+        clearInterval(progressTimer);
+        diagnoseBtn.innerHTML = DIAGNOSE_LABEL;
+        readImagesBtn.textContent = READ_LABEL;
+      }
+    }
+
+    // Call this whenever the report data changes: drops any request in flight and any old result
+    function invalidate() {
+      reportVersion++;
+      setBusy(false);
+      clearOutput();
+    }
+
+    function startProgress(label, setter) {
+      const started = Date.now();
+      clearInterval(progressTimer);
+      setter(`${label} 0s`);
+      progressTimer = setInterval(() => setter(`${label} ${Math.round((Date.now() - started) / 1000)}s`), 1000);
+    }
+
+    function withTimeout(promise, ms, message) {
+      let timer;
+      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+      return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    }
+
     function syncModelPills(val) {
       const trimmed = val.trim();
       document.querySelectorAll("#modelPills .pill").forEach((btn) => {
@@ -642,13 +782,19 @@
       });
     }
 
+    function collapseSettingsIfKeySaved() {
+      settingsCard.classList.toggle("hidden", storeGet(STORAGE_KEY).length > 10);
+    }
+
     (function initSettings() {
-      const savedKey = localStorage.getItem(STORAGE_KEY) || "";
-      const savedModel = localStorage.getItem(STORAGE_MODEL) || "gemini-3.5-flash-lite";
-      apiKeyInput.value = savedKey;
+      const savedModel = storeGet(STORAGE_MODEL) || DEFAULT_MODEL;
+      apiKeyInput.value = storeGet(STORAGE_KEY);
       modelInput.value = savedModel;
       syncModelPills(savedModel);
+      collapseSettingsIfKeySaved();
     })();
+
+    settingsToggleBtn.addEventListener("click", () => settingsCard.classList.toggle("hidden"));
 
     toggleKeyBtn.addEventListener("click", () => {
       const isPass = apiKeyInput.type === "password";
@@ -656,9 +802,7 @@
       toggleKeyBtn.textContent = isPass ? "Hide" : "Show";
     });
 
-    modelInput.addEventListener("input", () => {
-      syncModelPills(modelInput.value);
-    });
+    modelInput.addEventListener("input", () => syncModelPills(modelInput.value));
 
     modelPills.addEventListener("click", (e) => {
       const btn = e.target.closest(".pill");
@@ -669,26 +813,75 @@
 
     saveSettingsBtn.addEventListener("click", () => {
       const key = apiKeyInput.value.trim();
-      const model = modelInput.value.trim() || "gemini-3.5-flash-lite";
-      localStorage.setItem(STORAGE_KEY, key);
-      localStorage.setItem(STORAGE_MODEL, model);
+      const model = modelInput.value.trim().replace(/^models\//, "") || DEFAULT_MODEL;
+      storeSet(STORAGE_KEY, key);
+      storeSet(STORAGE_MODEL, model);
       modelInput.value = model;
       syncModelPills(model);
       showStatus(settingsStatus, `Saved (${model}).`);
-      setTimeout(() => hideStatus(settingsStatus), 2500);
+      setTimeout(() => { hideStatus(settingsStatus); collapseSettingsIfKeySaved(); }, 1200);
     });
 
     clearSettingsBtn.addEventListener("click", () => {
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(STORAGE_MODEL);
+      storeRemove(STORAGE_KEY);
+      storeRemove(STORAGE_MODEL);
       apiKeyInput.value = "";
-      modelInput.value = "gemini-3.5-flash-lite";
-      syncModelPills("gemini-3.5-flash-lite");
+      modelInput.value = DEFAULT_MODEL;
+      syncModelPills(DEFAULT_MODEL);
       showStatus(settingsStatus, "Cleared saved API key and reset model.");
       setTimeout(() => hideStatus(settingsStatus), 2500);
     });
 
+    // ---------- Report helpers ----------
+    // Keeps the first 11 VIN characters (make, engine, year) and masks the serial part
+    function maskVINs(text) {
+      return text.replace(/(?<![A-Za-z0-9*])[A-HJ-NPR-Z0-9]{11}[A-HJ-NPR-Z0-9*]{6}(?![A-Za-z0-9*])/gi, (m) =>
+        /[A-Z]/i.test(m.slice(0, 11)) && /\d{3}/.test(m.slice(11).replace(/\*/g, "0")) ? m.slice(0, 11) + "******" : m
+      );
+    }
+
+    function updateUploadStatus() {
+      const parts = [];
+      const chars = extractedText.value.trim().length;
+      if (chars) parts.push(`${chars.toLocaleString()} characters of report text`);
+      if (uploadedImages.length) parts.push(`${uploadedImages.length} screenshot${uploadedImages.length === 1 ? "" : "s"} ready`);
+      if (parts.length) showStatus(uploadStatus, parts.join(" • "));
+      else hideStatus(uploadStatus);
+    }
+
+    function syncChips() {
+      const current = symptomInput.value;
+      symptomChips.querySelectorAll(".chip").forEach((chip) => {
+        const on = current.includes(chip.dataset.note);
+        chip.classList.toggle("active", on);
+        chip.setAttribute("aria-pressed", String(on));
+      });
+    }
+
+    function renderThumbs() {
+      thumbGrid.innerHTML = "";
+      uploadedImages.forEach((img) => {
+        const card = document.createElement("div");
+        card.className = "thumb-card";
+        card.innerHTML = `
+          <img src="${img.thumb}" alt="${escapeHtml(img.name)}" />
+          <button type="button" class="thumb-remove" title="Remove" aria-label="Remove ${escapeHtml(img.name)}">&times;</button>
+          <div class="thumb-name">${escapeHtml(img.name)}</div>
+        `;
+        card.querySelector(".thumb-remove").addEventListener("click", () => {
+          uploadedImages = uploadedImages.filter((item) => item.id !== img.id);
+          invalidate();
+          renderThumbs();
+          updateUploadStatus();
+        });
+        thumbGrid.appendChild(card);
+      });
+      readImagesBtn.classList.toggle("hidden", uploadedImages.length === 0);
+    }
+
+    // ---------- Sample, clear ----------
     loadSampleBtn.addEventListener("click", () => {
+      invalidate();
       uploadedImages = [];
       renderThumbs();
       extractedText.value = [
@@ -703,12 +896,26 @@
         "  Idle (780 RPM): STFT +18.8%, LTFT +21.8% (Total +40.6%), MAP 45 kPa, Lambda 1.18, Coolant 88 deg C",
         "  2,500 RPM (No Load): STFT +4.2%, LTFT +12.2% (Total +16.4%), MAP 31 kPa, Lambda 1.01"
       ].join("\n");
-      if (!symptomInput.value.trim()) {
-        symptomInput.value = "Rough cold idle with faint whistling sound near inlet manifold; clears up once revved or at motorway speeds.";
-      }
+      symptomInput.value = "Rough cold idle with faint whistling sound near inlet manifold; clears up once revved or at motorway speeds.";
+      syncChips();
       rawTextDetails.open = true;
       showStatus(uploadStatus, "Loaded sample UK scan report (3 DTCs + live fuel trims).");
     });
+
+    clearAllBtn.addEventListener("click", () => {
+      invalidate();
+      uploadedImages = [];
+      renderThumbs();
+      extractedText.value = "";
+      symptomInput.value = "";
+      syncChips();
+      rawTextDetails.open = false;
+      hideStatus(uploadStatus);
+    });
+
+    // ---------- File handling ----------
+    function isPdfFile(f) { return f.type === "application/pdf" || /\.pdf$/i.test(f.name); }
+    function isImageFile(f) { return /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name); }
 
     dropzone.addEventListener("click", () => fileInput.click());
     dropzone.addEventListener("keydown", (e) => {
@@ -723,238 +930,355 @@
       dropzone.classList.add("dragover");
     });
 
-    dropzone.addEventListener("dragleave", () => {
-      dropzone.classList.remove("dragover");
-    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
 
     dropzone.addEventListener("drop", (e) => {
       e.preventDefault();
       dropzone.classList.remove("dragover");
-      if (e.dataTransfer && e.dataTransfer.files.length) {
-        handleFiles(Array.from(e.dataTransfer.files));
-      }
+      if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
     });
 
     fileInput.addEventListener("change", (e) => {
       if (e.target.files && e.target.files.length) {
-        handleFiles(Array.from(e.target.files));
-        fileInput.value = "";
+        const input = e.target;
+        // Clear only after every file has been read, so the same ones can be chosen again
+        handleFiles(input.files).finally(() => { input.value = ""; });
       }
     });
 
-    async function handleFiles(files) {
-      let pdfCount = 0;
-      let pdfTexts = [];
+    async function extractPdfText(buffer) {
+      const pdfjsLib = await loadPdfJs();
+      const pdf = await pdfjsLib.getDocument({ data: buffer, isEvalSupported: false }).promise;
+      const pageTexts = [];
 
-      for (const file of files) {
-        if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-          pdfCount++;
-          try {
-            const text = await extractPdfText(file);
-            pdfTexts.push(`--- FILE: ${file.name} ---\n${text}`);
-          } catch (err) {
-            showError("PDF Read Error", `Could not extract text from ${file.name}: ${err.message}`);
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+
+        // Group text items into lines by their vertical position
+        const lines = [];
+        let buf = [];
+        let lastY = null;
+        for (const item of content.items) {
+          if (!item.str) continue;
+          const y = item.transform ? item.transform[5] : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+            lines.push(buf.join(" ").replace(/\s+/g, " ").trim());
+            buf = [];
           }
-        } else if (file.type.startsWith("image/")) {
-          const imgObj = await readImageAsBase64(file);
-          uploadedImages.push(imgObj);
+          buf.push(item.str);
+          lastY = y;
+        }
+        if (buf.length) lines.push(buf.join(" ").replace(/\s+/g, " ").trim());
+
+        pageTexts.push(`[Page ${p}]\n` + lines.filter(Boolean).join("\n"));
+      }
+      return pageTexts.join("\n\n").trim();
+    }
+
+    // Screenshots are shrunk and cut into slices so tall images stay readable and the upload stays small
+    const IMAGE_MAX_WIDTH = 1400;
+    const IMAGE_SLICE_HEIGHT = 2200;
+    const IMAGE_SLICE_OVERLAP = 60;
+
+    async function imageToSlices(buffer, type) {
+      const bitmap = await createImageBitmap(new Blob([buffer], { type: type || "image/png" }));
+      const scale = Math.min(1, IMAGE_MAX_WIDTH / bitmap.width);
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+
+      const slices = [];
+      for (let y = 0; y < height; y += IMAGE_SLICE_HEIGHT) {
+        const sliceH = Math.min(IMAGE_SLICE_HEIGHT + IMAGE_SLICE_OVERLAP, height - y);
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = sliceH;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, sliceH);
+        ctx.drawImage(bitmap, 0, y / scale, bitmap.width, sliceH / scale, 0, 0, width, sliceH);
+        slices.push(canvas.toDataURL("image/jpeg", 0.88).split(",")[1]);
+        if (y + sliceH >= height) break;
+      }
+
+      // Small thumbnail of the top of the image
+      const thumbCanvas = document.createElement("canvas");
+      thumbCanvas.width = 200;
+      thumbCanvas.height = 184;
+      const tctx = thumbCanvas.getContext("2d");
+      tctx.fillStyle = "#ffffff";
+      tctx.fillRect(0, 0, 200, 184);
+      const tScale = 200 / bitmap.width;
+      tctx.drawImage(bitmap, 0, 0, bitmap.width, Math.min(bitmap.height, 184 / tScale), 0, 0, 200, Math.min(184, bitmap.height * tScale));
+      bitmap.close();
+
+      return { slices, thumb: thumbCanvas.toDataURL("image/jpeg", 0.7) };
+    }
+
+    async function handleFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+
+      const supported = files.filter((f) => isPdfFile(f) || isImageFile(f));
+      if (supported.length !== files.length) {
+        showError("Unsupported File", "Choose a PDF or screenshots (PNG, JPG, WebP).");
+        return;
+      }
+
+      // Read every file's bytes straight away: Android invalidates them once the input is cleared
+      let buffers;
+      try {
+        buffers = await Promise.all(files.map((f) => f.arrayBuffer()));
+      } catch (err) {
+        showError("Could Not Open File", "The file could not be read. Please try again.");
+        return;
+      }
+
+      invalidate();
+      const version = reportVersion;
+      showStatus(uploadStatus, "Reading files...");
+
+      const pdfTexts = [];
+      const errors = [];
+      let newImages = 0;
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        try {
+          if (isPdfFile(file)) {
+            const text = await extractPdfText(buffers[i]);
+            if (version !== reportVersion) return;
+            if (text.replace(/\[Page \d+\]/g, "").trim().length < 15) {
+              errors.push(`${file.name}: no selectable text (it may be an image-only scan). Try a screenshot of it instead.`);
+            } else {
+              pdfTexts.push(files.length > 1 ? `--- FILE: ${file.name} ---\n${text}` : text);
+            }
+          } else {
+            const { slices, thumb } = await imageToSlices(buffers[i], file.type);
+            if (version !== reportVersion) return;
+            uploadedImages.push({
+              id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+              name: file.name,
+              thumb,
+              slices
+            });
+            newImages++;
+          }
+        } catch (err) {
+          if (version !== reportVersion) return;
+          console.error(err);
+          errors.push(`${file.name}: ${err.message || "could not be read"}`);
         }
       }
 
+      // A newly loaded PDF replaces earlier report text, so two different cars never get mixed
       if (pdfTexts.length) {
-        extractedText.value = extractedText.value.trim()
-          ? extractedText.value.trim() + "\n\n" + pdfTexts.join("\n\n")
-          : pdfTexts.join("\n\n");
+        extractedText.value = maskVINs(pdfTexts.join("\n\n"));
         rawTextDetails.open = true;
       }
 
       renderThumbs();
-
-      const parts = [];
-      if (pdfCount) parts.push(`${pdfCount} PDF(s) extracted`);
-      if (uploadedImages.length) parts.push(`${uploadedImages.length} screenshot(s) ready`);
-      if (parts.length) {
-        showStatus(uploadStatus, parts.join(" • "));
-      }
+      updateUploadStatus();
+      if (errors.length) showError("Some Files Could Not Be Read", errors.join("\n"));
     }
 
-    async function extractPdfText(file) {
-      if (!window.pdfjsLib) {
-        throw new Error("PDF.js library failed to load. Check internet connection or upload screenshots instead.");
-      }
-      const arrayBuffer = await file.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-      let fullText = "";
-      for (let p = 1; p <= pdf.numPages; p++) {
-        const page = await pdf.getPage(p);
-        const content = await page.getTextContent();
-        const pageText = content.items.map((item) => item.str).join(" ");
-        fullText += `[Page ${p}]\n${pageText}\n\n`;
-      }
-      return fullText.trim();
-    }
+    // ---------- Gemini ----------
+    async function callGemini({ apiKey, model, system, parts, lightThinking }) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
-    function readImageAsBase64(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const dataUrl = reader.result;
-          const base64 = dataUrl.split(",")[1];
-          resolve({
-            id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
-            name: file.name,
-            mimeType: file.type || "image/jpeg",
-            base64,
-            dataUrl
-          });
-        };
-        reader.onerror = () => reject(new Error("Failed to read image file."));
-        reader.readAsDataURL(file);
-      });
-    }
-
-    function renderThumbs() {
-      thumbGrid.innerHTML = "";
-      uploadedImages.forEach((img) => {
-        const card = document.createElement("div");
-        card.className = "thumb-card";
-        card.innerHTML = `
-          <img src="${img.dataUrl}" alt="${escapeHtml(img.name)}" />
-          <button type="button" class="thumb-remove" title="Remove">&times;</button>
-          <div class="thumb-name">${escapeHtml(img.name)}</div>
-        `;
-        card.querySelector(".thumb-remove").addEventListener("click", () => {
-          uploadedImages = uploadedImages.filter((item) => item.id !== img.id);
-          renderThumbs();
-          if (!uploadedImages.length && !extractedText.value.trim()) {
-            hideStatus(uploadStatus);
-          } else {
-            const parts = [];
-            if (extractedText.value.trim()) parts.push("PDF/sample text loaded");
-            if (uploadedImages.length) parts.push(`${uploadedImages.length} screenshot(s) ready`);
-            showStatus(uploadStatus, parts.join(" • "));
-          }
+      const send = async (light) => {
+        const generationConfig = { maxOutputTokens: 16384 };
+        if (light) generationConfig.thinkingConfig = { thinkingLevel: "low" };
+        const body = { contents: [{ role: "user", parts }], generationConfig };
+        if (system) body.systemInstruction = { parts: [{ text: system }] };
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify(body)
         });
-        thumbGrid.appendChild(card);
-      });
+        const data = await response.json().catch(() => ({}));
+        return { response, data };
+      };
+
+      let { response, data } = await send(lightThinking);
+      // Some models reject the thinking setting: try again without it
+      if (lightThinking && response.status === 400 && /think/i.test(data?.error?.message || "")) {
+        ({ response, data } = await send(false));
+      }
+      if (!response.ok) {
+        throw new Error(data?.error?.message || `HTTP ${response.status} error from Gemini API.`);
+      }
+
+      const candidate = data?.candidates?.[0];
+      if (candidate?.finishReason === "MAX_TOKENS") {
+        throw new Error("The reply was cut off before it finished. Please try again, or use less data.");
+      }
+      if (candidate?.finishReason && candidate.finishReason !== "STOP") {
+        throw new Error(`Gemini stopped early (${candidate.finishReason}). Please try again.`);
+      }
+
+      const text = (candidate?.content?.parts || [])
+        .filter((p) => !p.thought)
+        .map((p) => p.text || "")
+        .join("")
+        .trim();
+      if (!text) {
+        const blocked = data?.promptFeedback?.blockReason;
+        throw new Error(blocked ? `Gemini blocked the request (${blocked}).` : "Gemini returned an empty response. Check your API quota or model ID.");
+      }
+      return text;
     }
 
+    function getSettings() {
+      return {
+        apiKey: (apiKeyInput.value.trim() || storeGet(STORAGE_KEY)).trim(),
+        model: (modelInput.value.trim() || storeGet(STORAGE_MODEL) || DEFAULT_MODEL).replace(/^models\//, "")
+      };
+    }
+
+    function needKey(apiKey) {
+      if (apiKey) return false;
+      settingsCard.classList.remove("hidden");
+      apiKeyInput.focus();
+      showError("Missing API Key", "Enter your Gemini API key in Settings above first.");
+      return true;
+    }
+
+    // Optional step: turn screenshots into text so the values can be checked before diagnosing
+    const READ_LABEL = "Read screenshots into text first (check values)";
+    const TRANSCRIBE_SYSTEM = [
+      "You are transcribing screenshots of an automotive scan tool or OBD2 inspection report into plain text.",
+      "- Copy every label and value exactly, including units, signs and decimals, one item per line as \"Label: value\".",
+      "- Put section headings on their own line.",
+      "- Repeated labels can be genuine (for example two monitor rows with different results): keep each one, in order.",
+      "- Do not interpret, summarise, correct or add anything.",
+      "- Ignore faint diagonal watermarks, logos and stamps.",
+      "- The images are consecutive slices of the same report, in order. Neighbouring slices overlap slightly, so a row at a boundary may appear twice: write it once.",
+      "- Output the text only, with no commentary."
+    ].join("\n");
+
+    readImagesBtn.addEventListener("click", async () => {
+      const { apiKey, model } = getSettings();
+      if (needKey(apiKey)) return;
+      if (!uploadedImages.length) return;
+
+      invalidate();
+      const version = reportVersion;
+      setBusy(true);
+      startProgress("Reading screenshots with Gemini...", (t) => { readImagesBtn.textContent = t; });
+
+      const parts = [{ text: "Transcribe these report slices, in order." }];
+      uploadedImages.forEach((img) => img.slices.forEach((data) => parts.push({ inlineData: { mimeType: "image/jpeg", data } })));
+
+      try {
+        let text = await withTimeout(
+          callGemini({ apiKey, model, system: TRANSCRIBE_SYSTEM, parts, lightThinking: true }),
+          TRANSCRIBE_TIMEOUT_MS,
+          "Gemini took too long. Try again, use fewer screenshots, or pick a faster model in Settings."
+        );
+        if (version !== reportVersion) return;
+
+        text = maskVINs(text.replace(/^```[a-z]*\n/i, "").replace(/\n```\s*$/, ""));
+        const existing = extractedText.value.trim();
+        extractedText.value = existing ? `${existing}\n\n${text}` : text;
+        uploadedImages = [];
+        renderThumbs();
+        rawTextDetails.open = true;
+        updateUploadStatus();
+        showStatus(uploadStatus, "Screenshots read into text. Check the values below against your report, then diagnose.");
+      } catch (err) {
+        if (version !== reportVersion) return;
+        showError("Could Not Read Screenshots", err.message);
+      } finally {
+        if (version === reportVersion) setBusy(false);
+      }
+    });
+
+    // ---------- Chips ----------
     symptomChips.addEventListener("click", (e) => {
       const chip = e.target.closest(".chip");
       if (!chip) return;
       const note = chip.dataset.note;
       const current = symptomInput.value.trim();
-      symptomInput.value = current ? `${current} ${note}` : note;
+      if (current.includes(note)) {
+        symptomInput.value = current.replace(note, "").replace(/\s{2,}/g, " ").trim();
+      } else {
+        symptomInput.value = current ? `${current} ${note}` : note;
+      }
+      syncChips();
     });
 
-    function showError(title, msg) {
-      errorTitle.textContent = title;
-      errorMessage.textContent = msg;
-      errorBox.classList.add("visible");
-    }
+    symptomInput.addEventListener("input", syncChips);
 
-    function hideError() {
-      errorBox.classList.remove("visible");
-    }
+    // ---------- Diagnose ----------
+    const SYSTEM_PROMPT = [
+      "You are a seasoned UK automotive diagnostic technician speaking in clear, practical British English (use terms like petrol, earth strap, inlet manifold, EML, spanner, etc.).",
+      "Analyse the provided OBD2 scan tool data (extracted PDF text and/or uploaded scan tool screenshots) alongside the driver's symptom notes.",
+      "If there are 0 fault codes (DTC Qty 0), treat this as a live-data PID health check: examine coolant temp (cold vs warmed up), closed/open loop status, STFT/LTFT fuel trims, MAP/MAF, O2 sensor voltages, and incomplete readiness monitors. If nothing looks wrong, say so plainly and do not invent problems.",
+      "Never recommend firing the 'parts cannon'—always verify vacuum/breather leaks, wiring, earth straps, and basic mechanical checks before condemning sensors.",
+      "Take the vehicle details and every value you quote exactly from the report. Never guess a model year, engine or reading; if something is unclear or missing, say so. Check which fuel trim (short or long term) each number belongs to before quoting it.",
+      "Call causes 'likely' or 'possible' until a test confirms them, never 'definitely'. If fuel trims stay high away from idle (for example total trim above roughly +10% at 2,500 RPM), do not settle on a vacuum leak alone: also check fuel delivery and MAF accuracy, and say that more than one fault may be present. Keep low-pressure supply checks (tank pump, filter) separate from high-pressure direct-injection checks.",
+      "Formatting rules: Do NOT use backticks (`) anywhere in your response—write PID names, codes, and values in plain text or bold. Keep each bullet or check distinct and non-repetitive—do not repeat the same check or sentence across multiple bullets or sections.",
+      "Format your response using EXACTLY these four numbered markdown headings:",
+      "### 1. Plain-English Summary",
+      "### 2. How the Codes & Live Data Connect",
+      "### 3. Ranked Checks (Easiest & Cheapest First)",
+      "### 4. What to Verify Before Replacing Parts"
+    ].join("\n");
 
     diagnoseBtn.addEventListener("click", async () => {
       hideError();
-      const apiKey = apiKeyInput.value.trim();
-      const model = modelInput.value.trim() || "gemini-3.5-flash-lite";
+      const { apiKey, model } = getSettings();
       const reportText = extractedText.value.trim();
       const driverNote = symptomInput.value.trim();
 
-      if (!apiKey) {
-        showError("Missing API Key", "Enter your Gemini API key in Settings above first.");
-        return;
-      }
+      if (needKey(apiKey)) return;
 
       if (!reportText && uploadedImages.length === 0) {
         showError("No Scan Data Provided", "Upload a scan tool PDF, select one or more screenshots, or tap 'Load Sample Scan Report'.");
         return;
       }
 
-      diagnoseBtn.disabled = true;
-      diagnoseBtn.textContent = "Analysing Scan Data...";
+      lastRawDiagnosis = "";
+      resultWrap.classList.remove("visible");
+      const version = ++reportVersion;
+      setBusy(true);
+      startProgress("Analysing Scan Data...", (t) => { diagnoseBtn.textContent = t; });
 
-      const systemPrompt = [
-        "You are a seasoned UK automotive diagnostic technician speaking in clear, practical British English (use terms like petrol, earth strap, inlet manifold, EML, spanner, etc.).",
-        "Analyse the provided OBD2 scan tool data (extracted PDF text and/or uploaded scan tool screenshots) alongside the driver's symptom notes.",
-        "If there are 0 fault codes (DTC Qty 0), treat this as a live-data PID health check: examine coolant temp (cold vs warmed up), closed/open loop status, STFT/LTFT fuel trims, MAP/MAF, O2 sensor voltages, and incomplete readiness monitors.",
-        "Never recommend firing the 'parts cannon'—always verify vacuum/breather leaks, wiring, earth straps, and basic mechanical checks before condemning sensors.",
-        "Formatting rules: Do NOT use backticks (`) anywhere in your response—write PID names, codes, and values in plain text or bold. Keep each bullet or check distinct and non-repetitive—do not repeat the same check or sentence across multiple bullets or sections.",
-        "Format your response using EXACTLY these four numbered markdown headings:",
-        "### 1. Plain-English Summary",
-        "### 2. How the Codes & Live Data Connect",
-        "### 3. Ranked Checks (Easiest & Cheapest First)",
-        "### 4. What to Verify Before Replacing Parts"
-      ].join("\n");
-
-      const parts = [];
-
-      for (const img of uploadedImages) {
-        parts.push({
-          inlineData: {
-            mimeType: img.mimeType,
-            data: img.base64
-          }
-        });
+      let userText = "";
+      if (driverNote) userText += `DRIVER / WORKSHOP SYMPTOM NOTE:\n${driverNote}\n\n`;
+      if (reportText) userText += `EXTRACTED SCAN REPORT TEXT:\n${reportText}\n\n`;
+      if (uploadedImages.length) {
+        userText += "SCAN DATA: Read all fault codes, readiness monitors and live data PIDs from the attached screenshot slices. They are consecutive slices in order, and neighbouring slices overlap slightly.\n";
       }
+      if (!driverNote) userText += "\nNo additional driver notes were provided.\n";
 
-      let userText = `${systemPrompt}\n\n`;
-      if (driverNote) {
-        userText += `DRIVER / WORKSHOP SYMPTOM NOTE:\n${driverNote}\n\n`;
-      }
-      if (reportText) {
-        userText += `EXTRACTED SCAN REPORT TEXT:\n${reportText}\n`;
-      } else {
-        userText += `SCAN DATA: Read all fault codes, readiness monitors, and live data PIDs directly from the attached screenshot(s).\n`;
-      }
-
-      parts.push({ text: userText });
+      const parts = [{ text: userText }];
+      uploadedImages.forEach((img) => img.slices.forEach((data) => parts.push({ inlineData: { mimeType: "image/jpeg", data } })));
 
       try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts }],
-            generationConfig: {
-              temperature: 0.3
-            }
-          })
-        });
+        const output = await withTimeout(
+          callGemini({ apiKey, model, system: SYSTEM_PROMPT, parts, lightThinking: false }),
+          DIAGNOSE_TIMEOUT_MS,
+          "Gemini took too long. Try again, or pick a faster model in Settings."
+        );
+        if (version !== reportVersion) return;
 
-        const data = await response.json();
-
-        if (!response.ok) {
-          const errMsg = data?.error?.message || `HTTP ${response.status} error from Gemini API.`;
-          throw new Error(errMsg);
-        }
-
-        const outputText =
-          data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-
-        if (!outputText.trim()) {
-          throw new Error("Gemini returned an empty response.");
-        }
-
-        lastRawDiagnosis = outputText.replace(/`/g, "");
+        lastRawDiagnosis = output.replace(/`/g, "");
         renderDiagnosis(lastRawDiagnosis);
         resultWrap.classList.add("visible");
         resultWrap.scrollIntoView({ behavior: "smooth", block: "start" });
       } catch (err) {
+        if (version !== reportVersion) return;
         showError("Diagnostic Request Failed", err.message);
       } finally {
-        diagnoseBtn.disabled = false;
-        diagnoseBtn.innerHTML = "&#9889; Diagnose Scan Report";
+        if (version === reportVersion) setBusy(false);
       }
     });
 
     function renderDiagnosis(markdownText) {
       resultContent.innerHTML = "";
-      const sections = markdownText.split(/^###\s+/m).filter((s) => s.trim());
+      const sections = markdownText.split(/^#{2,3}\s+/m).filter((s) => s.trim());
 
       sections.forEach((sec) => {
         const lines = sec.trim().split("\n");
@@ -987,7 +1311,8 @@
 
       for (const rawLine of lines) {
         const line = rawLine.trim();
-        if (!line) {
+        // Blank lines and markdown dividers (---) just end a list
+        if (!line || /^([-*_])\1{2,}$/.test(line)) {
           if (inUl) { html += "</ul>"; inUl = false; }
           if (inOl) { html += "</ol>"; inOl = false; }
           continue;
@@ -1033,16 +1358,27 @@
         .replace(/"/g, "&quot;");
     }
 
+    function copyViaTextarea(text) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try { return document.execCommand("copy"); } catch (e) { return false; } finally { document.body.removeChild(area); }
+    }
+
     copyBtn.addEventListener("click", async () => {
       if (!lastRawDiagnosis) return;
+      let ok = false;
       try {
         await navigator.clipboard.writeText(lastRawDiagnosis);
-        copyBtn.textContent = "Copied!";
-        setTimeout(() => { copyBtn.textContent = "Copy Diagnosis"; }, 2000);
-      } catch {
-        copyBtn.textContent = "Copy Failed";
-        setTimeout(() => { copyBtn.textContent = "Copy Diagnosis"; }, 2000);
+        ok = true;
+      } catch (e) {
+        ok = copyViaTextarea(lastRawDiagnosis);
       }
+      copyBtn.textContent = ok ? "Copied!" : "Copy Failed";
+      setTimeout(() => { copyBtn.textContent = "Copy Diagnosis"; }, 2000);
     });
   </script>
 </body>
