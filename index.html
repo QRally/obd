@@ -198,6 +198,11 @@
       transform: scale(0.99);
     }
 
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
     .btn-primary {
       background: var(--amber);
       color: var(--amber-text);
@@ -306,6 +311,80 @@
 
     .status-bar {
       white-space: pre-line;
+    }
+
+    .pill.plain {
+      font-family: inherit;
+    }
+
+    .save-row {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn-row3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .history-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .history-car {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .history-meta {
+      font-size: 12px;
+      color: var(--muted);
+      word-break: break-word;
+    }
+
+    .history-snippet {
+      font-size: 13px;
+      color: #d1d5db;
+    }
+
+    .history-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 6px;
+    }
+
+    .history-body.hidden {
+      display: none !important;
+    }
+
+    .history-pre {
+      margin-top: 10px;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #d1d5db;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
     .error-box {
@@ -636,6 +715,28 @@
         <button type="button" class="btn-secondary" id="copyBtn">Copy Diagnosis</button>
       </div>
       <div id="resultContent" style="display:flex;flex-direction:column;gap:12px;"></div>
+
+      <div class="save-row">
+        <label class="field-label" for="carNameInput" style="margin-bottom:0;">Save this diagnosis for which car?</label>
+        <input type="text" id="carNameInput" list="carNameList" maxlength="80" placeholder="e.g. Toyota AYGO 2005" autocomplete="off" />
+        <datalist id="carNameList"></datalist>
+        <button type="button" class="btn-primary" id="saveDiagnosisBtn">Save diagnosis</button>
+        <p class="hint" id="saveHint"></p>
+      </div>
+    </section>
+
+    <section class="card" id="historyCard">
+      <span class="step-label">History</span>
+      <h2>Saved Diagnoses</h2>
+      <p class="hint">Kept in this browser only. Back up to a file now and then, because clearing browser data would delete them.</p>
+      <div class="pill-group" id="historyFilter"></div>
+      <div class="history-list" id="historyList"></div>
+      <div class="btn-row">
+        <button type="button" class="btn-secondary" id="exportHistoryBtn">Back up</button>
+        <button type="button" class="btn-secondary" id="importHistoryBtn">Restore</button>
+      </div>
+      <input type="file" id="importHistoryInput" accept="application/json,.json" hidden />
+      <div class="status-bar" id="historyStatus"></div>
     </section>
 
     <p class="footer-note">Workshop guidance only — always verify wiring, earths, and factory workshop data before replacing parts.</p>
@@ -709,12 +810,24 @@
     const resultContent = document.getElementById("resultContent");
     const copyBtn = document.getElementById("copyBtn");
 
+    const carNameInput = document.getElementById("carNameInput");
+    const carNameList = document.getElementById("carNameList");
+    const saveDiagnosisBtn = document.getElementById("saveDiagnosisBtn");
+    const saveHint = document.getElementById("saveHint");
+    const historyFilterEl = document.getElementById("historyFilter");
+    const historyList = document.getElementById("historyList");
+    const exportHistoryBtn = document.getElementById("exportHistoryBtn");
+    const importHistoryBtn = document.getElementById("importHistoryBtn");
+    const importHistoryInput = document.getElementById("importHistoryInput");
+    const historyStatus = document.getElementById("historyStatus");
+
     const DIAGNOSE_LABEL = "&#9889; Diagnose Scan Report";
     let DIAGNOSE_TIMEOUT_MS = 180000;
     let TRANSCRIBE_TIMEOUT_MS = 120000;
 
     let uploadedImages = []; // { id, name, thumb, slices: [base64 jpeg, ...] }
     let lastRawDiagnosis = "";
+    let lastRun = null; // what the current diagnosis was made from, kept so it can be saved
     let reportVersion = 0;   // bumped whenever inputs change, so late replies for old data are ignored
     let progressTimer = null;
 
@@ -740,6 +853,8 @@
 
     function clearOutput() {
       lastRawDiagnosis = "";
+      lastRun = null;
+      saveHint.textContent = "";
       resultContent.innerHTML = "";
       resultWrap.classList.remove("visible");
       hideError();
@@ -938,11 +1053,14 @@
       if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
     });
 
+    let selectionToken = 0;
     fileInput.addEventListener("change", (e) => {
       if (e.target.files && e.target.files.length) {
         const input = e.target;
-        // Clear only after every file has been read, so the same ones can be chosen again
-        handleFiles(input.files).finally(() => { input.value = ""; });
+        const token = ++selectionToken;
+        // Clear only after every file has been read (and only if nothing newer was chosen),
+        // so the same files can be picked again without emptying a newer selection
+        handleFiles(input.files).finally(() => { if (token === selectionToken) input.value = ""; });
       }
     });
 
@@ -1265,6 +1383,12 @@
         if (version !== reportVersion) return;
 
         lastRawDiagnosis = output.replace(/`/g, "");
+        const info = parseReportInfo(reportText);
+        lastRun = { model, notes: driverNote, reportText, inspected: info.inspected };
+        if (info.car) carNameInput.value = info.car;
+        saveDiagnosisBtn.disabled = false;
+        saveDiagnosisBtn.textContent = "Save diagnosis";
+        saveHint.textContent = "";
         renderDiagnosis(lastRawDiagnosis);
         resultWrap.classList.add("visible");
         resultWrap.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1276,8 +1400,8 @@
       }
     });
 
-    function renderDiagnosis(markdownText) {
-      resultContent.innerHTML = "";
+    function renderDiagnosis(markdownText, target = resultContent) {
+      target.innerHTML = "";
       const sections = markdownText.split(/^#{2,3}\s+/m).filter((s) => s.trim());
 
       sections.forEach((sec) => {
@@ -1296,7 +1420,7 @@
         bodyDiv.innerHTML = simpleMarkdownToHtml(bodyLines);
         card.appendChild(bodyDiv);
 
-        resultContent.appendChild(card);
+        target.appendChild(card);
       });
     }
 
@@ -1380,6 +1504,243 @@
       copyBtn.textContent = ok ? "Copied!" : "Copy Failed";
       setTimeout(() => { copyBtn.textContent = "Copy Diagnosis"; }, 2000);
     });
+
+    // ---------- Saved diagnoses (kept in this browser; back up to a file to be safe) ----------
+    const STORAGE_HISTORY = "rodge_obd2_history";
+    let historyFilter = "";
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function cleanEntry(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+      const entry = {
+        id: str(raw.id, 80),
+        car: str(raw.car, 80).trim() || "Unnamed car",
+        savedAt: Number(raw.savedAt),
+        model: str(raw.model, 80),
+        notes: str(raw.notes, 4000),
+        reportText: str(raw.reportText, 60000),
+        inspected: str(raw.inspected, 80),
+        diagnosis: str(raw.diagnosis, 60000)
+      };
+      if (!entry.id || !entry.diagnosis || !Number.isFinite(entry.savedAt)) return null;
+      return entry;
+    }
+
+    function loadHistory() {
+      try {
+        const list = JSON.parse(storeGet(STORAGE_HISTORY) || "[]");
+        return Array.isArray(list) ? list.map(cleanEntry).filter(Boolean) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveHistory(list) {
+      try {
+        localStorage.setItem(STORAGE_HISTORY, JSON.stringify(list));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // Reads the car and inspection date out of the report text (Launch layout)
+    function parseReportInfo(text) {
+      const model = text.match(/Vehicle manufacturer\/model\s*[:：]\s*([^\n]+)/i);
+      const year = text.match(/Year of manufacture\s*[:：]\s*(\d{4})/i);
+      const when = text.match(/Time and date of inspection\s*[:：]\s*([^\n]+)/i);
+      let car = model ? model[1].trim().replace(/\s*\/\s*/g, " ") : "";
+      if (car && year) car += " " + year[1];
+      return { car, inspected: when ? when[1].trim() : "" };
+    }
+
+    function formatSaved(ms) {
+      return new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    }
+
+    function firstSummaryLine(diagnosis) {
+      const lines = diagnosis.split("\n").map((l) => l.trim()).filter((l) => l && !/^#/.test(l) && !/^([-*_])\1{2,}$/.test(l));
+      const line = (lines[0] || "").replace(/\*\*/g, "");
+      return line.length > 170 ? line.slice(0, 167) + "..." : line;
+    }
+
+    function renderHistory() {
+      const list = loadHistory().sort((a, b) => b.savedAt - a.savedAt);
+      const cars = [...new Set(list.map((e) => e.car))];
+
+      carNameList.innerHTML = "";
+      cars.forEach((c) => { const o = document.createElement("option"); o.value = c; carNameList.appendChild(o); });
+
+      if (historyFilter && !cars.includes(historyFilter)) historyFilter = "";
+      historyFilterEl.innerHTML = "";
+      if (cars.length > 1) {
+        ["", ...cars].forEach((c) => {
+          const pill = el("button", "pill plain" + (historyFilter === c ? " active" : ""), c || "All cars");
+          pill.type = "button";
+          pill.addEventListener("click", () => { historyFilter = c; renderHistory(); });
+          historyFilterEl.appendChild(pill);
+        });
+      }
+
+      historyList.innerHTML = "";
+      const shown = list.filter((e) => !historyFilter || e.car === historyFilter);
+      if (!shown.length) {
+        historyList.appendChild(el("p", "hint", "Nothing saved yet. After a diagnosis, name the car and tap Save diagnosis."));
+      }
+      shown.forEach((entry) => historyList.appendChild(buildHistoryItem(entry)));
+    }
+
+    function buildHistoryItem(entry) {
+      const item = el("div", "history-item");
+      item.appendChild(el("div", "history-car", entry.car));
+      const meta = [formatSaved(entry.savedAt)];
+      if (entry.inspected) meta.push("inspected " + entry.inspected);
+      if (entry.model) meta.push(entry.model);
+      item.appendChild(el("div", "history-meta", meta.join(" • ")));
+      const snippet = firstSummaryLine(entry.diagnosis);
+      if (snippet) item.appendChild(el("div", "history-snippet", snippet));
+
+      const row = el("div", "btn-row3");
+      const viewBtn = el("button", "btn-secondary small", "View");
+      const reloadBtn = el("button", "btn-secondary small", "Reload");
+      const deleteBtn = el("button", "btn-secondary small", "Delete");
+      [viewBtn, reloadBtn, deleteBtn].forEach((b) => { b.type = "button"; row.appendChild(b); });
+      item.appendChild(row);
+
+      const body = el("div", "history-body hidden");
+      const diag = el("div");
+      diag.style.cssText = "display:flex;flex-direction:column;gap:12px;";
+      renderDiagnosis(entry.diagnosis, diag);
+      body.appendChild(diag);
+      if (entry.notes) {
+        body.appendChild(el("div", "history-meta", "Notes: " + entry.notes));
+      }
+      if (entry.reportText) {
+        const details = el("details");
+        details.appendChild(el("summary", "", "Report data"));
+        details.appendChild(el("pre", "history-pre", entry.reportText));
+        body.appendChild(details);
+      }
+      const copyEntryBtn = el("button", "btn-ghost", "Copy diagnosis");
+      copyEntryBtn.type = "button";
+      copyEntryBtn.addEventListener("click", async () => {
+        let ok = false;
+        try { await navigator.clipboard.writeText(entry.diagnosis); ok = true; } catch (e) { ok = copyViaTextarea(entry.diagnosis); }
+        copyEntryBtn.textContent = ok ? "Copied!" : "Copy failed";
+        setTimeout(() => { copyEntryBtn.textContent = "Copy diagnosis"; }, 2000);
+      });
+      body.appendChild(copyEntryBtn);
+      item.appendChild(body);
+
+      viewBtn.addEventListener("click", () => {
+        const open = body.classList.toggle("hidden") === false;
+        viewBtn.textContent = open ? "Hide" : "View";
+      });
+
+      reloadBtn.disabled = !entry.reportText;
+      reloadBtn.title = entry.reportText ? "" : "This one was saved without the report data";
+      reloadBtn.addEventListener("click", () => {
+        invalidate();
+        uploadedImages = [];
+        renderThumbs();
+        extractedText.value = entry.reportText;
+        symptomInput.value = entry.notes;
+        syncChips();
+        carNameInput.value = entry.car;
+        rawTextDetails.open = true;
+        updateUploadStatus();
+        showStatus(uploadStatus, `Loaded the saved report for ${entry.car}. Change the model or notes and diagnose again if you like.`);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+
+      let armed = false;
+      deleteBtn.addEventListener("click", () => {
+        if (!armed) {
+          armed = true;
+          deleteBtn.textContent = "Tap again";
+          setTimeout(() => { armed = false; deleteBtn.textContent = "Delete"; }, 3000);
+          return;
+        }
+        saveHistory(loadHistory().filter((e) => e.id !== entry.id));
+        renderHistory();
+      });
+
+      return item;
+    }
+
+    saveDiagnosisBtn.addEventListener("click", () => {
+      if (!lastRawDiagnosis || !lastRun) return;
+      const entry = cleanEntry({
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+        car: carNameInput.value.trim(),
+        savedAt: Date.now(),
+        model: lastRun.model,
+        notes: lastRun.notes,
+        reportText: lastRun.reportText,
+        inspected: lastRun.inspected,
+        diagnosis: lastRawDiagnosis
+      });
+      const list = loadHistory();
+      list.push(entry);
+      if (!saveHistory(list)) {
+        showError("Could Not Save", "This browser would not store it (storage may be full or blocked). Use Copy Diagnosis to keep a copy.");
+        return;
+      }
+      saveDiagnosisBtn.disabled = true;
+      saveDiagnosisBtn.textContent = "Saved ✓";
+      saveHint.textContent = lastRun.reportText
+        ? ""
+        : "Saved without the report values, because they were read from screenshots. Use \"Read screenshots into text first\" before diagnosing if you want them kept.";
+      renderHistory();
+    });
+
+    exportHistoryBtn.addEventListener("click", () => {
+      const list = loadHistory();
+      if (!list.length) { showStatus(historyStatus, "Nothing to back up yet."); return; }
+      const blob = new Blob([JSON.stringify({ app: "obd2-reader", version: 1, entries: list }, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `obd2-history-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showStatus(historyStatus, `Backed up ${list.length} saved diagnos${list.length === 1 ? "is" : "es"}.`);
+    });
+
+    importHistoryBtn.addEventListener("click", () => importHistoryInput.click());
+
+    importHistoryInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const incoming = (Array.isArray(parsed) ? parsed : parsed.entries);
+        if (!Array.isArray(incoming)) throw new Error("not a backup file");
+        const list = loadHistory();
+        const have = new Set(list.map((x) => x.id));
+        let added = 0;
+        incoming.map(cleanEntry).filter(Boolean).forEach((x) => { if (!have.has(x.id)) { list.push(x); have.add(x.id); added++; } });
+        if (!saveHistory(list)) throw new Error("storage is full or blocked");
+        renderHistory();
+        showStatus(historyStatus, added ? `Restored ${added} saved diagnos${added === 1 ? "is" : "es"}.` : "Nothing new to restore: those are already saved.");
+      } catch (err) {
+        showStatus(historyStatus, "Could not restore that file: " + (err.message || "unreadable"));
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    renderHistory();
   </script>
 </body>
 </html>
