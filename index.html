@@ -622,7 +622,6 @@
     const resultContent = document.getElementById("resultContent");
     const copyBtn = document.getElementById("copyBtn");
 
-    // Holds uploaded screenshot objects: { id, name, mimeType, base64, dataUrl }
     let uploadedImages = [];
     let lastRawDiagnosis = "";
 
@@ -643,7 +642,6 @@
       });
     }
 
-    // Load saved settings
     (function initSettings() {
       const savedKey = localStorage.getItem(STORAGE_KEY) || "";
       const savedModel = localStorage.getItem(STORAGE_MODEL) || "gemini-3.5-flash-lite";
@@ -690,7 +688,6 @@
       setTimeout(() => hideStatus(settingsStatus), 2500);
     });
 
-    // Sample report loader
     loadSampleBtn.addEventListener("click", () => {
       uploadedImages = [];
       renderThumbs();
@@ -713,7 +710,6 @@
       showStatus(uploadStatus, "Loaded sample UK scan report (3 DTCs + live fuel trims).");
     });
 
-    // Dropzone & file input handlers
     dropzone.addEventListener("click", () => fileInput.click());
     dropzone.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
@@ -748,7 +744,6 @@
 
     async function handleFiles(files) {
       let pdfCount = 0;
-      let imgCount = 0;
       let pdfTexts = [];
 
       for (const file of files) {
@@ -761,7 +756,6 @@
             showError("PDF Read Error", `Could not extract text from ${file.name}: ${err.message}`);
           }
         } else if (file.type.startsWith("image/")) {
-          imgCount++;
           const imgObj = await readImageAsBase64(file);
           uploadedImages.push(imgObj);
         }
@@ -845,7 +839,6 @@
       });
     }
 
-    // Symptom chips
     symptomChips.addEventListener("click", (e) => {
       const chip = e.target.closest(".chip");
       if (!chip) return;
@@ -864,7 +857,6 @@
       errorBox.classList.remove("visible");
     }
 
-    // Run Gemini Diagnosis
     diagnoseBtn.addEventListener("click", async () => {
       hideError();
       const apiKey = apiKeyInput.value.trim();
@@ -890,6 +882,7 @@
         "Analyse the provided OBD2 scan tool data (extracted PDF text and/or uploaded scan tool screenshots) alongside the driver's symptom notes.",
         "If there are 0 fault codes (DTC Qty 0), treat this as a live-data PID health check: examine coolant temp (cold vs warmed up), closed/open loop status, STFT/LTFT fuel trims, MAP/MAF, O2 sensor voltages, and incomplete readiness monitors.",
         "Never recommend firing the 'parts cannon'—always verify vacuum/breather leaks, wiring, earth straps, and basic mechanical checks before condemning sensors.",
+        "Formatting rules: Do NOT use backticks (`) anywhere in your response—write PID names, codes, and values in plain text or bold. Keep each bullet or check distinct and non-repetitive—do not repeat the same check or sentence across multiple bullets or sections.",
         "Format your response using EXACTLY these four numbered markdown headings:",
         "### 1. Plain-English Summary",
         "### 2. How the Codes & Live Data Connect",
@@ -899,7 +892,6 @@
 
       const parts = [];
 
-      // Attach any uploaded screenshots first
       for (const img of uploadedImages) {
         parts.push({
           inlineData: {
@@ -948,8 +940,8 @@
           throw new Error("Gemini returned an empty response.");
         }
 
-        lastRawDiagnosis = outputText;
-        renderDiagnosis(outputText);
+        lastRawDiagnosis = outputText.replace(/`/g, "");
+        renderDiagnosis(lastRawDiagnosis);
         resultWrap.classList.add("visible");
         resultWrap.scrollIntoView({ behavior: "smooth", block: "start" });
       } catch (err) {
@@ -985,8 +977,10 @@
     }
 
     function simpleMarkdownToHtml(md) {
-      const escaped = escapeHtml(md);
+      const cleaned = md.replace(/`/g, "");
+      const escaped = escapeHtml(cleaned);
       const lines = escaped.split("\n");
+      const seenBullets = new Set();
       let html = "";
       let inUl = false;
       let inOl = false;
@@ -1002,13 +996,23 @@
         const formatted = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
 
         if (/^[-*]\s+/.test(formatted)) {
+          const itemHtml = formatted.replace(/^[-*]\s+/, "");
+          const normKey = itemHtml.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+          if (seenBullets.has(normKey)) continue;
+          seenBullets.add(normKey);
+
           if (inOl) { html += "</ol>"; inOl = false; }
           if (!inUl) { html += "<ul>"; inUl = true; }
-          html += `<li>${formatted.replace(/^[-*]\s+/, "")}</li>`;
+          html += `<li>${itemHtml}</li>`;
         } else if (/^\d+\.\s+/.test(formatted)) {
+          const itemHtml = formatted.replace(/^\d+\.\s+/, "");
+          const normKey = itemHtml.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+          if (seenBullets.has(normKey)) continue;
+          seenBullets.add(normKey);
+
           if (inUl) { html += "</ul>"; inUl = false; }
           if (!inOl) { html += "<ol>"; inOl = true; }
-          html += `<li>${formatted.replace(/^\d+\.\s+/, "")}</li>`;
+          html += `<li>${itemHtml}</li>`;
         } else {
           if (inUl) { html += "</ul>"; inUl = false; }
           if (inOl) { html += "</ol>"; inOl = false; }
